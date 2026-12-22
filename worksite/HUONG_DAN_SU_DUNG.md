@@ -75,7 +75,7 @@ Nút **Hòm thư** trên thanh trên cùng. Khi có người sửa, tách hoặc
 
 Trên bản đồ: kéo để di chuyển, cuộn chuột để phóng to thu nhỏ, bấm **Thu về vừa khung** để xem cả tờ. Bấm vào một thửa để xem thẻ thông tin và lịch sử sửa.
 
-Góc trên bên phải bản đồ có nút nhanh: **Tách**, **Gộp**, **Vệ tinh**, **Loại đất**.
+Góc trên bên phải bản đồ có nút nhanh: **Tách**, **Gộp**, **Đo**, **Vệ tinh**, **Loại đất**. Góc dưới bên trái hiện toạ độ VN-2000 của con trỏ: Bắc (X), Đông (Y).
 
 ### Phím tắt
 
@@ -85,7 +85,11 @@ Góc trên bên phải bản đồ có nút nhanh: **Tách**, **Gộp**, **Vệ 
 | Esc | Đóng thẻ thửa hoặc công cụ đang mở |
 | Enter trong ô tìm | Tới thửa tìm thấy |
 | Enter, Shift+Enter trong bảng | Xuống dòng dưới, lên dòng trên cùng cột |
-| Backspace khi tách thửa | Xoá điểm cắt cuối |
+| M | Mở hoặc đóng công cụ đo |
+| Ctrl+Z, Ctrl+Y khi đo, tách thửa | Hoàn tác, làm lại từng điểm |
+| Backspace khi đo, tách thửa | Như Ctrl+Z |
+| Giữ Shift khi đo, tách thửa | Đi thẳng hoặc vuông góc với cạnh trước |
+| Enter hoặc chuột phải khi đo | Kết thúc phép đo |
 | Enter khi tách, gộp | Lưu |
 
 ## 4. Chức năng bản đồ
@@ -128,6 +132,16 @@ Bản đồ ốp nằm trên cùng của bảng lớp. Ở đó bạn bật tắ
 ### Ảnh vệ tinh
 
 **Công cụ → Ảnh vệ tinh**: nhập kinh tuyến trục VN-2000 của tỉnh (ví dụ 107.75), bật ảnh, chỉnh độ đậm. Cần có Internet. Ảnh lệch nhiều thường do nhập sai kinh tuyến.
+
+### Đo khoảng cách, diện tích, góc
+
+Bấm **Đo** ở góc trên bên phải bản đồ, hoặc phím **M**.
+
+- **Khoảng cách**: bấm từng điểm. Bảng hiện tổng chiều dài, cạnh cuối và phương vị cạnh cuối, tính từ hướng Bắc theo chiều kim đồng hồ.
+- **Diện tích**: bấm các góc của vùng. Kết thúc bằng Enter, chuột phải hoặc bấm lại điểm đầu.
+- **Góc**: bấm ba điểm, điểm thứ hai là đỉnh góc.
+
+Chiều dài từng cạnh và diện tích hiện ngay khi rê chuột. Đo chỉ để xem, không lưu vào dữ liệu.
 
 ### Chuyển đổi file
 
@@ -213,7 +227,7 @@ Muốn đọc sổ đỏ thì bấm thẻ **Sổ đỏ (GCN)** ở đầu trang.
 
 Chọn thửa xong, bản đồ tự phóng to vào thửa đó.
 
-Ô **Bắt điểm** giúp bắt đúng đỉnh, trung điểm, giao điểm hoặc chân vuông góc. Mặc định là **Gần nhất**: điểm bấm bám vào nét gần nhất. Ô vuông vàng cho biết điểm sẽ bắt được.
+Ô **Bắt điểm** giúp bắt đúng đỉnh, trung điểm, giao điểm hoặc chân vuông góc. Mặc định là **Tự động**: ưu tiên đỉnh, rồi giao điểm, trung điểm, vuông góc, điểm trên cạnh. Ô vuông vàng cho biết điểm sẽ bắt được và kiểu bắt.
 
 ### Gộp thửa
 

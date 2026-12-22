@@ -333,7 +333,7 @@ dialog.dlg h2 { padding-bottom: 8px; border-bottom: 2px solid var(--k-sky); colo
 .admin-home .admin-stats { grid-template-columns: repeat(3, 1fr); }
 .admin-home .board-body { padding: 12px 20px 20px; }
 
-.kkdk button[aria-disabled="true"] { opacity: 0.5; }
+.kkdk button[aria-disabled="true"], .kkdk .tool button:disabled { opacity: 0.5; }
 
 /* Danh sách bản đồ ốp: một dòng mỗi file, tên dài thì cắt */
 .ov-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -413,8 +413,11 @@ dialog.dlg h2 { padding-right: 34px; }
 /* Bản đồ vẽ trên canvas; biểu tượng bắt điểm giữ y như web-kkdk */
 .map-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; user-select: none; }
 .map-canvas:active { cursor: grabbing; }
-.snap-mark { position: absolute; width: 12px; height: 12px; margin: -7px 0 0 -7px; border: 2px solid #ffea00; box-shadow: 0 0 0 1px #000; box-sizing: content-box; pointer-events: none; z-index: 3; }
-.snap-mark[hidden] { display: none; }
+.map-sketch { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.measure { margin: 6px 0; font-size: 13px; }
+.measure div { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; border-bottom: 1px solid var(--k-line); }
+.measure dt { color: var(--k-muted); }
+.measure dd { margin: 0; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
 .map-wrap .tip { transform: translate(var(--tip-x, 0), var(--tip-y, 0)); }
 .map-table { bottom: 40px; }
 

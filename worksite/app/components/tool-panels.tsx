@@ -144,35 +144,43 @@ export function ParcelTip({ sheet, parcel: p, at, account, editable, onSave, onD
 }
 
 // Thanh nút nhanh ở góc trên bên phải bản đồ.
-type QuickProps = { tool: string | null; satellite: boolean; landUse: boolean; onSplit: () => void; onMerge: () => void; onSatellite: () => void; onLandUse: () => void };
-export function QuickBar({ tool, satellite, landUse, onSplit, onMerge, onSatellite, onLandUse }: QuickProps) {
+type QuickProps = { tool: string | null; satellite: boolean; landUse: boolean; onSplit: () => void; onMerge: () => void; onMeasure: () => void; onSatellite: () => void; onLandUse: () => void };
+export function QuickBar({ tool, satellite, landUse, onSplit, onMerge, onMeasure, onSatellite, onLandUse }: QuickProps) {
   return (
     <div className="quick" role="toolbar" aria-label="Công cụ nhanh">
       <button type="button" aria-pressed={tool === "tach"} onClick={onSplit} title="Tách thửa">Tách</button>
       <button type="button" aria-pressed={tool === "gop"} onClick={onMerge} title="Gộp thửa">Gộp</button>
+      <button type="button" aria-pressed={tool === "do"} onClick={onMeasure} title="Đo khoảng cách, diện tích, góc (phím M)">Đo</button>
       <button type="button" aria-pressed={satellite} onClick={onSatellite} title="Bật, tắt ảnh vệ tinh">Vệ tinh</button>
       <button type="button" aria-pressed={landUse} onClick={onLandUse} title="Tô màu thửa theo loại đất">Loại đất</button>
     </div>
   );
 }
 
-const SNAP_MODES = [["key", "Đỉnh (Keypoint)"], ["near", "Gần nhất (Nearest)"], ["mid", "Trung điểm (Midpoint)"], ["inter", "Giao điểm (Intersection)"], ["perp", "Vuông góc (Perpendicular)"], ["off", "Không bắt điểm"]];
+const SNAP_MODES = [["auto", "Tự động (nhiều kiểu)"], ["key", "Đỉnh (Keypoint)"], ["near", "Gần nhất (Nearest)"], ["mid", "Trung điểm (Midpoint)"], ["inter", "Giao điểm (Intersection)"], ["perp", "Vuông góc (Perpendicular)"], ["off", "Không bắt điểm"]];
 
-type SplitProps = { snap: string; onSnap: (mode: string) => void; info: string; points: number; canPreview: boolean; canSave: boolean; onUndo: () => void; onPreview: () => void; onSave: () => void; onClose: () => void };
+export function SnapPicker({ value, onChange }: { value: string; onChange: (mode: string) => void }) {
+  return (
+    <label>Bắt điểm
+      <select value={value} onChange={(e) => onChange(e.target.value)}>{SNAP_MODES.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select>
+    </label>
+  );
+}
+
+type SplitProps = { snap: string; onSnap: (mode: string) => void; info: string; points: number; canPreview: boolean; canSave: boolean; canRedo: boolean; onUndo: () => void; onRedo: () => void; onPreview: () => void; onSave: () => void; onClose: () => void };
 
 // Tách thửa: chọn thửa, bấm các điểm trên bản đồ để vẽ đường cắt thò ra ngoài hai đầu ranh, xem trước rồi lưu.
 // Bấm vào mảnh xem trước để chọn mảnh giữ số cũ. Tính toán nằm ở kkdk-app, bảng chỉ hiện trạng thái.
-export function SplitPanel({ snap, onSnap, info, points, canPreview, canSave, onUndo, onPreview, onSave, onClose }: SplitProps) {
+export function SplitPanel({ snap, onSnap, info, points, canPreview, canSave, canRedo, onUndo, onRedo, onPreview, onSave, onClose }: SplitProps) {
   return (
     <section className="tool">
       <h2>Tách thửa</h2>
       <p className="muted">{info}</p>
-      <p className="muted small">Bấm vào bản đồ để thêm điểm cắt. Ô vuông vàng là điểm sẽ bắt được. Đường cắt có {points} điểm. Backspace xoá điểm cuối, Enter lưu, Esc huỷ.</p>
-      <label>Bắt điểm
-        <select value={snap} onChange={(e) => onSnap(e.target.value)}>{SNAP_MODES.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select>
-      </label>
+      <p className="muted small">Bấm vào bản đồ để thêm điểm cắt. Ô vuông vàng là điểm sẽ bắt được. Đường cắt có {points} điểm. Giữ Shift để cắt thẳng hoặc vuông góc. Ctrl+Z hoàn tác, Ctrl+Y làm lại, Enter lưu, Esc huỷ.</p>
+      <SnapPicker value={snap} onChange={onSnap} />
       <div className="row">
-        <button type="button" disabled={points === 0} onClick={onUndo}>Xoá điểm cuối</button>
+        <button type="button" disabled={points === 0} onClick={onUndo}>Hoàn tác</button>
+        <button type="button" disabled={!canRedo} onClick={onRedo}>Làm lại</button>
         <button type="button" aria-disabled={!canPreview} onClick={() => canPreview ? onPreview() : notify(points < 2 ? "Cần ít nhất 2 điểm trên đường cắt." : "Chưa chọn thửa cần tách.")}>Xem trước</button>
         <button type="button" aria-disabled={!canSave} onClick={() => canSave ? onSave() : notify("Đường cắt chưa cắt qua hết thửa.")}>Lưu</button>
         <button type="button" onClick={onClose}>Huỷ</button>

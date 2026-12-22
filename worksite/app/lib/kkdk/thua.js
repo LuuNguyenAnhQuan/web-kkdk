@@ -5,7 +5,9 @@
 
 import { pointInPolygon, polygonAreaM2 } from "./dgn.js";
 
-export const DEFAULT_BOUNDARY_LEVELS = [10, 31];
+// Các lớp là ranh thửa theo Thông tư 26/2024/TT-BTNMT, Phụ lục 21: ranh hiện trạng, chỉ giới đường sắt,
+// chỉ giới đường, đường bờ, kênh mương, chân đê. Phần xuất DGN dùng chung danh sách này.
+export const DEFAULT_BOUNDARY_LEVELS = [10, 21, 23, 31, 32, 38];
 export const DEFAULT_LABEL_LEVELS = [13];
 
 export function buildParcels(doc, opts = {}) {

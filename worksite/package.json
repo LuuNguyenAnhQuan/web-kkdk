@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "start:https": "node server-https.mjs"
+    "start:https": "node server-https.mjs",
+    "test": "node --test"
   },
   "dependencies": {
     "@tesseract.js-data/vie": "^1.0.0",

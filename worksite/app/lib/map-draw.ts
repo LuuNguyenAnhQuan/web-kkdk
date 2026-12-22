@@ -44,7 +44,6 @@ export type Scene = {
   darkBg: boolean;
   satellite: boolean; // có ảnh vệ tinh lót dưới: nền trong suốt, không vẽ nét nền DGN
   landIndex: Record<string, number>;
-  cut: Point[];
   preview: Point[][];
   table: Point[]; // ranh theo bảng toạ độ vừa đọc
 };
@@ -171,7 +170,7 @@ export function createPainter(canvas: HTMLCanvasElement, redraw: () => void) {
     ctx.restore();
   }
 
-  // Biến động chưa huỷ, thửa đang chọn để tách/gộp, đường cắt, mảnh xem trước.
+  // Biến động chưa huỷ, thửa đang chọn để tách/gộp, mảnh xem trước. Nét đang vẽ nằm ở sketch-draw.ts.
   function drawChangeTools(s: Scene, screen: ToXY) {
     const byNo = new Map(s.parcels.map((p) => [p.no, p]));
     const last = new Map<number, Change>();
@@ -190,7 +189,6 @@ export function createPainter(canvas: HTMLCanvasElement, redraw: () => void) {
     ctx.setLineDash([]);
     ctx.strokeStyle = s.picking ? "#ffab00" : "#ff6f00";
     for (const no of s.selected) { const p = byNo.get(no); if (p) { trace(p.ring, screen); ctx.stroke(); } }
-    if (s.cut.length) { ctx.strokeStyle = "#ffab00"; trace(s.cut, screen, false); ctx.stroke(); }
     ctx.strokeStyle = ctx.fillStyle = "#49e56b";
     s.preview.forEach((ring, i) => {
       trace(ring, screen); ctx.stroke();

@@ -26,6 +26,8 @@ Mỗi giai đoạn dùng được ngay khi xong, không phải chờ giai đoạ
 
 ### Giai đoạn 1. Nền vẽ và đo (khối lượng vừa)
 
+Đã làm xong ngày 22/12/2026. Chưa đối chiếu số đo với MicroStation.
+
 Chưa đụng CSDL, rủi ro thấp nhất.
 
 1. Thêm một lớp canvas riêng cho nét đang vẽ, để rê chuột không phải vẽ lại cả tờ.

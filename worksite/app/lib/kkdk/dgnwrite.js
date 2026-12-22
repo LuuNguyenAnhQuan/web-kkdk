@@ -6,6 +6,7 @@
 
 import { readCfb } from "./dgn.js";
 import { interiorPoint } from "./nhan.js";
+import { DEFAULT_BOUNDARY_LEVELS } from "./thua.js";
 
 const SEC = 512;
 const FREE = 0xffffffff;
@@ -548,7 +549,7 @@ export const _noiBo = { inflate, deflate, buildText, scanPages };
 // ---- 4. Ghi ranh tách/gộp đã duyệt ---------------------------------------------------------
 // Tách: thêm đường cắt (linestring level 10). Gộp: bật bit xoá phần tử ranh chứa cạnh chung và
 // vẽ lại phần còn giữ. Không đụng phần tử nằm trong nhóm (complex/cell): chỉ cảnh báo.
-const BOUNDARY_LEVELS = new Set([10, 23, 31, 32]);
+const BOUNDARY_LEVELS = new Set(DEFAULT_BOUNDARY_LEVELS);
 
 const segDist = (p, a, b) => {
   const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy;

@@ -9,6 +9,7 @@ import { buildExportDgn } from "../lib/export-dgn";
 import { downloadCsv, downloadFile } from "../lib/report";
 import { mergePolygons, splitPolygon } from "../lib/kkdk/hinhthua.js";
 import { areaM2, inRing } from "../lib/sheet-geo";
+import { addPoint, finish, NEW_SKETCH, redo, undo, type SketchHistory } from "../lib/sketch";
 import { NO_OVERLAYS, OverlayBox, OverlayForm, switchAllLevels, type Overlays } from "./overlay-panel";
 import { logout as apiLogout, useAccounts } from "../lib/session";
 import type { ParcelEdit, WorkData } from "../lib/work-data";
@@ -24,14 +25,15 @@ import { ConvertDialog } from "./convert-dialog";
 import { ExportDialog, logCsv, LogDialog, MapsDialog, Modal, SwitchDialog, UnitDialog, UploadDialog } from "./dialogs";
 import { allLevels, DEFAULT_OPTIONS, LayersPanel, savedOptions, saveOption, type Level, type MapOptions } from "./layers-panel";
 import { MapView } from "./map-view";
+import { MeasurePanel, type MeasureKind } from "./measure-panel";
 import { MenuBar, type MenuGroup } from "./menu-bar";
 import { DeletedDialog, HistoryDialog, PasswordDialog } from "./record-dialogs";
 import "../workspace.css";
 import { ReviewBoard } from "./review-board";
 import { notify } from "./toast";
-import { MergePanel, ParcelTip, QuickBar, SatellitePanel, SplitPanel, validMeridian, type SatelliteState } from "./tool-panels";
+import { MergePanel, ParcelTip, QuickBar, SatellitePanel, SnapPicker, SplitPanel, validMeridian, type SatelliteState } from "./tool-panels";
 
-type Tool = "tach" | "gop" | "sat" | null;
+type Tool = "tach" | "gop" | "do" | "sat" | null;
 type Dialog = "unit" | "maps" | "upload" | "log" | "export" | "switch" | "logout" | "overlay" | "cardScan" | "card" | "gcnScan" | "gcn" | "coords" | "password" | "deleted" | "convert" | null;
 
 // Ứng dụng làm việc giống web-kkdk: thanh menu, bản đồ, bảng lớp, bảng thuộc tính, lịch sử biến động.
@@ -68,10 +70,12 @@ export function KkdkApp({ account, data }: { account: Account; data: WorkData })
   const [status, setStatus] = useState({ text: "Chưa mở tờ bản đồ nào. Vào Bản đồ, Nạp tờ BĐĐC hoặc Chọn đơn vị hành chính.", bad: false });
   // Công cụ tách, gộp: thửa đang tách, đường cắt, các mảnh xem trước và lời nhắc.
   const [splitNo, setSplitNo] = useState<number | null>(null);
-  const [cut, setCut] = useState<Point[]>([]);
+  const [sketch, setSketch] = useState<SketchHistory>(NEW_SKETCH); // đường cắt hoặc nét đo, có hoàn tác
+  const cut = sketch.now.points;
+  const [measure, setMeasure] = useState<MeasureKind>("length");
   const [preview, setPreview] = useState<Point[][] | null>(null);
   const [toolMsg, setToolMsg] = useState("");
-  const [snap, setSnap] = useState("near");
+  const [snap, setSnap] = useState("auto");
   const [sat, setSat] = useState<SatelliteState>({ on: false, meridian: "", opacity: 90 });
   const [focus, setFocus] = useState<{ no: number; n: number } | null>(null);
 
@@ -137,7 +141,7 @@ export function KkdkApp({ account, data }: { account: Account; data: WorkData })
     setEdits(new Map());
     setTool(null);
     setMergeNos([]);
-    setSplitNo(null); setCut([]); setPreview(null); setToolMsg("");
+    setSplitNo(null); setSketch(NEW_SKETCH); setPreview(null); setToolMsg("");
   }, [geo]);
 
   // Chạy một thao tác trên máy chủ rồi báo kết quả hoặc lỗi lên thanh trạng thái.
@@ -158,6 +162,7 @@ export function KkdkApp({ account, data }: { account: Account; data: WorkData })
 
   // ---- Chọn thửa ----
   function pickOnMap(no: number | null, at: { x: number; y: number }) {
+    if (tool === "do") return; // đang đo, bấm là đặt điểm
     if (tool === "gop") {
       if (no !== null) pickMerge(mergeNos.includes(no) ? mergeNos.filter((n) => n !== no) : [...mergeNos, no]);
       return;
@@ -174,6 +179,7 @@ export function KkdkApp({ account, data }: { account: Account; data: WorkData })
 
   // Điểm bấm trên bản đồ (toạ độ UOR): thêm vào đường cắt, hoặc chọn mảnh giữ số cũ khi đã xem trước.
   function mapPoint(pt: Point) {
+    if (tool === "do") return setSketch((old) => addPoint(old, pt, measure));
     if (tool !== "tach" || splitNo === null) return;
     if (preview) {
       if (preview.length === 2 && inRing(pt, preview[1])) {
@@ -183,10 +189,15 @@ export function KkdkApp({ account, data }: { account: Account; data: WorkData })
       }
       return;
     }
-    const line = [...cut, pt];
-    setCut(line);
+    const next = addPoint(sketch, pt, "cut");
+    setSketch(next);
+    showCut(splitNo, next.now.points);
+  }
+
+  function showCut(no: number, line: Point[]) {
+    setPreview(null);
     // Đường cắt đã qua hết thửa thì hiện luôn hai mảnh, chưa qua thì vẽ tiếp.
-    const p = live.find((x) => x.no === splitNo);
+    const p = live.find((x) => x.no === no);
     if (p && geo && line.length >= 2) {
       try {
         const rings = splitPolygon(p.ring, line, geo.upm / 1000) as Point[][];
@@ -194,16 +205,18 @@ export function KkdkApp({ account, data }: { account: Account; data: WorkData })
         return setToolMsg(describeSplit(p.no, rings));
       } catch { /* chưa cắt qua hết thửa */ }
     }
-    setToolMsg(`Thửa ${splitNo}: đường cắt có ${line.length} điểm. Vẽ tiếp tới khi cắt qua hết thửa.`);
+    setToolMsg(`Thửa ${no}: đường cắt có ${line.length} điểm. Vẽ tiếp tới khi cắt qua hết thửa.`);
   }
 
   const describeSplit = (no: number, rings: Point[][]) =>
     `Giữ số ${no}: ${areaM2(rings[0], geo!.upm).toFixed(2)} m². Thửa mới: ${areaM2(rings[1], geo!.upm).toFixed(2)} m². Bấm vào mảnh muốn giữ số cũ.`;
 
-  function undoCut() {
-    setCut((old) => old.slice(0, -1));
-    setPreview(null);
-    setToolMsg(`Thửa ${splitNo}: đường cắt có ${Math.max(0, cut.length - 1)} điểm.`);
+  // Hoàn tác, làm lại dùng chung cho đường cắt và nét đo.
+  function stepSketch(step: typeof undo) {
+    const next = step(sketch);
+    if (next === sketch) return;
+    setSketch(next);
+    if (tool === "tach" && splitNo !== null) showCut(splitNo, next.now.points);
   }
 
   function previewSplit() {
@@ -328,7 +341,7 @@ export function KkdkApp({ account, data }: { account: Account; data: WorkData })
     setMergeNos([]);
     // Đang chọn sẵn một thửa thì tách luôn thửa đó, không bắt chọn lại.
     const preset = next === "tach" ? selected?.no ?? null : null;
-    setSplitNo(preset); setCut([]); setPreview(null);
+    setSplitNo(preset); setSketch(NEW_SKETCH); setPreview(null);
     if (preset !== null) zoomTo(preset);
     setToolMsg(next !== "tach" ? "" : preset === null ? "Chọn thửa cần tách trên bản đồ." : `Thửa ${preset}. Bấm các điểm để vẽ đường cắt qua hai đầu ranh.`);
   }
@@ -336,7 +349,7 @@ export function KkdkApp({ account, data }: { account: Account; data: WorkData })
   function afterChangeSaved(text: string) {
     setTool(null);
     setMergeNos([]);
-    setSplitNo(null); setCut([]); setPreview(null); setToolMsg("");
+    setSplitNo(null); setSketch(NEW_SKETCH); setPreview(null); setToolMsg("");
     setChangesOpen(true);
     say(text);
   }
@@ -368,8 +381,16 @@ export function KkdkApp({ account, data }: { account: Account; data: WorkData })
       return;
     }
     if (e.key === "Escape") return tool ? openTool(null) : tip ? closeTip() : undefined;
-    if ((tool !== "tach" && tool !== "gop") || target.closest("input:not([type=checkbox]), select, textarea")) return;
-    if (e.key === "Backspace" && tool === "tach" && cut.length) { e.preventDefault(); undoCut(); }
+    if (target.closest("input:not([type=checkbox]), select, textarea")) return;
+    const ctrl = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
+    if (key === "m" && !ctrl && !e.altKey && !e.repeat && geo) return openTool(tool === "do" ? null : "do");
+    if (tool === "tach" || tool === "do") {
+      const back = e.key === "Backspace" || (ctrl && key === "z" && !e.shiftKey);
+      const again = ctrl && (key === "y" || (key === "z" && e.shiftKey));
+      if (back || again) { e.preventDefault(); return stepSketch(back ? undo : redo); }
+    }
+    if (tool === "do" && e.key === "Enter" && !target.closest("button")) return setSketch((old) => finish(old, measure));
+    if (tool !== "tach" && tool !== "gop") return;
     if (e.key === "Enter" && !e.repeat && !target.closest("button")) {
       if (preview) saveChange(); else notify(tool === "tach" ? "Đường cắt chưa cắt qua hết thửa." : "Chọn ít nhất 2 thửa chung cạnh để gộp.");
     }
@@ -444,6 +465,7 @@ export function KkdkApp({ account, data }: { account: Account; data: WorkData })
     { label: "Công cụ", items: [
       { label: "Tách thửa", onClick: () => openTool("tach") },
       { label: "Gộp thửa", onClick: () => openTool("gop") },
+      { label: "Đo khoảng cách, diện tích, góc", onClick: () => openTool("do") },
       { label: "Lịch sử biến động", onClick: () => setChangesOpen(true) },
       { label: "Ảnh vệ tinh", onClick: () => openTool("sat") },
       { label: "Chuyển đổi file", onClick: () => setDialog("convert") },
@@ -463,6 +485,8 @@ export function KkdkApp({ account, data }: { account: Account; data: WorkData })
     onReview: (id: number, decision: "duyet" | "huy") => act(() => data.reviewChange(id, decision), decision === "duyet" ? "Đã duyệt biến động." : "Đã huỷ biến động."),
     onHide: (id?: number) => act(() => data.hideChanges(id), "Đã xoá khỏi lịch sử biến động."),
   };
+
+  const drawn = useMemo(() => (tool === "tach" ? { ...sketch.now, kind: "cut" as const } : tool === "do" ? { ...sketch.now, kind: measure } : null), [tool, sketch, measure]);
 
   return (
     <div className="kkdk">
@@ -509,11 +533,12 @@ export function KkdkApp({ account, data }: { account: Account; data: WorkData })
             options={options}
             landIndex={landIndex}
             table={table}
-            cut={tool === "tach" ? cut : undefined}
+            sketch={drawn}
             preview={tool ? preview : null}
             onPick={pickOnMap}
             onPoint={mapPoint}
-            snapMode={tool === "tach" && splitNo !== null && !preview ? snap : null}
+            onFinish={() => { if (tool === "do") setSketch((old) => finish(old, measure)); }}
+            snapMode={tool === "do" || (tool === "tach" && splitNo !== null && !preview) ? snap : null}
             satellite={sat.on && validMeridian(sat.meridian) ? { meridian: Number(sat.meridian), opacity: sat.opacity / 100 } : null}
             focus={focus}
             overlays={overlays.files}
@@ -526,6 +551,7 @@ export function KkdkApp({ account, data }: { account: Account; data: WorkData })
                 landUse={options.fillLandUse}
                 onSplit={() => openTool(tool === "tach" ? null : "tach")}
                 onMerge={() => openTool(tool === "gop" ? null : "gop")}
+                onMeasure={() => openTool(tool === "do" ? null : "do")}
                 onSatellite={toggleSatellite}
                 onLandUse={() => setOption("fillLandUse", !options.fillLandUse)}
               />
@@ -554,7 +580,9 @@ export function KkdkApp({ account, data }: { account: Account; data: WorkData })
                 points={cut.length}
                 canPreview={splitNo !== null && cut.length >= 2}
                 canSave={preview !== null}
-                onUndo={undoCut}
+                canRedo={sketch.future.length > 0}
+                onUndo={() => stepSketch(undo)}
+                onRedo={() => stepSketch(redo)}
                 onPreview={previewSplit}
                 onSave={saveChange}
                 onClose={() => openTool(null)}
@@ -565,6 +593,19 @@ export function KkdkApp({ account, data }: { account: Account; data: WorkData })
                 info={toolMsg || (mergeNos.length === 0 ? "Bấm các thửa chung cạnh trên bản đồ để chọn." : `Đang chọn: ${mergeNos.join(", ")}.`)}
                 canSave={preview !== null}
                 onSave={saveChange}
+                onClose={() => openTool(null)}
+              />
+            )}
+            {tool === "do" && geo && (
+              <MeasurePanel
+                kind={measure}
+                onKind={(kind) => { setMeasure(kind); setSketch(NEW_SKETCH); }}
+                sketch={sketch}
+                upm={geo.upm}
+                snapPicker={<SnapPicker value={snap} onChange={setSnap} />}
+                onUndo={() => stepSketch(undo)}
+                onRedo={() => stepSketch(redo)}
+                onClear={() => setSketch(NEW_SKETCH)}
                 onClose={() => openTool(null)}
               />
             )}
