@@ -12,6 +12,7 @@ import { areaM2, inRing } from "../lib/sheet-geo";
 import { addPoint, finish, NEW_SKETCH, redo, undo, type SketchHistory } from "../lib/sketch";
 import { NO_OVERLAYS, OverlayBox, OverlayForm, switchAllLevels, type Overlays } from "./overlay-panel";
 import { logout as apiLogout, useAccounts } from "../lib/session";
+import { addFiles, type SurveyFile } from "../lib/survey";
 import type { ParcelEdit, WorkData } from "../lib/work-data";
 import { AdminBoard } from "./admin-board";
 import { AttrGrid } from "./attr-grid";
@@ -30,11 +31,12 @@ import { MenuBar, type MenuGroup } from "./menu-bar";
 import { DeletedDialog, HistoryDialog, PasswordDialog } from "./record-dialogs";
 import "../workspace.css";
 import { ReviewBoard } from "./review-board";
+import { SurveyBox, SurveyForm } from "./survey-panel";
 import { notify } from "./toast";
 import { MergePanel, ParcelTip, QuickBar, SatellitePanel, SnapPicker, SplitPanel, validMeridian, type SatelliteState } from "./tool-panels";
 
 type Tool = "tach" | "gop" | "do" | "sat" | null;
-type Dialog = "unit" | "maps" | "upload" | "log" | "export" | "switch" | "logout" | "overlay" | "cardScan" | "card" | "gcnScan" | "gcn" | "coords" | "password" | "deleted" | "convert" | null;
+type Dialog = "unit" | "maps" | "upload" | "log" | "export" | "switch" | "logout" | "overlay" | "survey" | "cardScan" | "card" | "gcnScan" | "gcn" | "coords" | "password" | "deleted" | "convert" | null;
 
 // Ứng dụng làm việc giống web-kkdk: thanh menu, bản đồ, bảng lớp, bảng thuộc tính, lịch sử biến động.
 // Quyền theo vai trò: người nhập sửa và lưu, người kiểm duyệt duyệt và xuất, quản trị làm được tất cả.
@@ -80,6 +82,20 @@ export function KkdkApp({ account, data }: { account: Account; data: WorkData })
   const [focus, setFocus] = useState<{ no: number; n: number } | null>(null);
 
   const [overlays, setOverlays] = useState<Overlays>(NO_OVERLAYS);
+  // Điểm mia: file giữ toạ độ mét, đổi sang UOR của tờ đang mở khi vẽ.
+  const [survey, setSurvey] = useState<SurveyFile[]>([]);
+  const [look, setLook] = useState<Point[] | null>(null);
+  const toUor = (p: { north: number; east: number }): Point => {
+    const { doc } = geo!.drawing;
+    return [p.east * doc.uorPerMaster + doc.goxUor, p.north * doc.uorPerMaster + doc.goyUor];
+  };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const marks = useMemo(() => (geo ? survey.filter((f) => f.visible).flatMap((f) => f.points.map((p) => ({ pt: toUor(p), label: `${p.name} ${p.code}`.trim() }))) : []), [geo, survey]);
+  function addSurvey(files: SurveyFile[]) {
+    setSurvey((old) => addFiles(old, files));
+    setLook(files.flatMap((f) => f.points.map(toUor)));
+    setLayersFolded(false);
+  }
   const [tipDirty, setTipDirty] = useState(false); // thẻ thửa có sửa chưa lưu
   const [closeAfterScan, setCloseAfterScan] = useState(false); // quét từ thẻ thửa: ghi xong thì đóng hộp quét
   const working = useRef(false); // đang ghi lên máy chủ, chặn bấm hai lần
@@ -458,6 +474,7 @@ export function KkdkApp({ account, data }: { account: Account; data: WorkData })
     { label: "Bản đồ", items: [
       { label: "Nạp tờ BĐĐC", onClick: () => unsaved ? say("Lưu hoặc huỷ các sửa thuộc tính trước khi nạp tờ.", true) : setDialog("upload") },
       { label: "Quản lý bản đồ", onClick: () => setDialog("maps") },
+      { label: "Nạp điểm mia", disabled: !geo, title: geo ? "File đi đo về: CSV, TXT, Excel" : "Mở một tờ bản đồ trước", onClick: () => setDialog("survey") },
       { label: "Ốp bản đồ phụ", disabled: !geo, title: geo ? undefined : "Mở một tờ bản đồ trước", onClick: () => setDialog("overlay") },
       { label: "Chèn ảnh UAV", disabled: true, title: "Chưa có trong bản mẫu" },
       { label: "Xuất bản đồ kê khai", hidden: !reviewer, onClick: () => setDialog("export") },
@@ -542,6 +559,8 @@ export function KkdkApp({ account, data }: { account: Account; data: WorkData })
             satellite={sat.on && validMeridian(sat.meridian) ? { meridian: Number(sat.meridian), opacity: sat.opacity / 100 } : null}
             focus={focus}
             overlays={overlays.files}
+            marks={marks}
+            look={look}
           >
             {table && <button type="button" className="map-reset map-table" onClick={() => setTable(null)}>Xoá ranh toạ độ</button>}
             {geo && (
@@ -639,7 +658,7 @@ export function KkdkApp({ account, data }: { account: Account; data: WorkData })
           onToggle={toggleLevel}
           onAll={setAllLevels}
           onAllOverlay={(on) => setOverlays((old) => switchAllLevels(old, on))}
-          overlayBox={<OverlayBox value={overlays} onChange={setOverlays} />}
+          overlayBox={<><SurveyBox files={survey} onChange={setSurvey} onLook={(f) => geo && setLook(f.points.map(toUor))} /><OverlayBox value={overlays} onChange={setOverlays} /></>}
           onActive={pickLevel}
           options={options}
           onOption={setOption}
@@ -660,6 +679,10 @@ export function KkdkApp({ account, data }: { account: Account; data: WorkData })
 
       <Modal open={dialog === "overlay"} onClose={() => setDialog(null)} title="Ốp bản đồ phụ">
         <OverlayForm hidden={overlays.hidden} onChange={setOverlays} onDone={(text, bad) => { setDialog(null); setLayersFolded(false); say(text, bad); }} />
+      </Modal>
+
+      <Modal open={dialog === "survey"} onClose={() => setDialog(null)} title="Nạp điểm mia">
+        <SurveyForm onAdd={addSurvey} onDone={(text, bad) => { setDialog(null); say(text, bad); }} />
       </Modal>
 
       <Modal open={dialog === "convert"} onClose={() => setDialog(null)} title="Chuyển đổi file">

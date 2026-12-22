@@ -41,7 +41,7 @@ Chưa đụng CSDL, rủi ro thấp nhất.
 
 ### Giai đoạn 2. Nối điểm và lưu nét vẽ (khối lượng lớn)
 
-1. Nạp file điểm đo (CSV hoặc TXT từ máy toàn đạc, GNSS), hiện điểm kèm số hiệu trên bản đồ.
+1. Đã làm ngày 22/12/2026: nạp file điểm mia (CSV, TXT, Excel .xlsx), hiện điểm kèm tên trên bản đồ. Chưa lưu lên máy chủ.
 2. Nối điểm bằng cách bấm, hoặc gõ dãy số hiệu như `1-2-3-7-1`.
 3. Vẽ đường, vùng khép kín, điểm, chữ ghi chú. Chọn level, màu, kiểu nét.
 4. Ô nhập kiểu AccuDraw: gõ toạ độ, hoặc chiều dài kèm góc. Khoá được từng giá trị. Chọn được góc kiểu V8i hoặc phương vị.

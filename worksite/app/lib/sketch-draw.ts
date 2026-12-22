@@ -49,7 +49,7 @@ export function drawSketch(ctx: CanvasRenderingContext2D, sketch: Sketch, kind: 
   ctx.restore();
 }
 
-const SNAP_NAME: Record<string, string> = { key: "Đỉnh", inter: "Giao điểm", mid: "Trung điểm", perp: "Vuông góc", near: "Trên cạnh" };
+const SNAP_NAME: Record<string, string> = { mia: "Điểm mia", key: "Đỉnh", inter: "Giao điểm", mid: "Trung điểm", perp: "Vuông góc", near: "Trên cạnh" };
 
 // Chữ trên một ô nền mờ, x và y là mép trái và giữa dòng.
 function tag(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, color: string, back: string) {

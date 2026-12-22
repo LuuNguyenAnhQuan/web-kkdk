@@ -123,6 +123,16 @@ Tờ đã có dữ liệu mà Nhân viên nạp lại thì tên chủ, địa ch
 
 Kiểu nét, cell và chữ vẽ theo đúng file DGN. Chữ giữ kích thước thật trên bản đồ nên phóng to thì chữ to theo.
 
+### Nạp điểm mia
+
+**Bản đồ → Nạp điểm mia**: chọn một hay nhiều file đi đo về. Nhận CSV, TXT và Excel (.xlsx). File .xls đời cũ thì mở bằng Excel, lưu lại thành .xlsx.
+
+Mỗi dòng gồm tên điểm, X, Y, độ cao, mã, ví dụ `1,1738471.584,552728.470,35.403,r`. Dòng không có toạ độ đúng (ví dụ 0,0,0) bị bỏ qua và báo số lượng. Excel không có cột tên điểm thì web đánh số từ 1.
+
+Điểm hiện chấm vàng kèm tên. Chỗ dày thì tên chồng nhau được ẩn bớt, phóng to để hiện đủ. Khi đo hoặc tách thửa, con trỏ bắt vào điểm mia trước.
+
+Mục **Điểm mia** ở đầu bảng lớp để bật tắt, gỡ từng file, hoặc bấm **Tới** để đưa bản đồ tới các điểm. File chỉ đọc trên máy bạn. Tải lại trang thì phải nạp lại.
+
 ### Ốp bản đồ phụ
 
 **Bản đồ → Ốp bản đồ phụ**: chọn một hay nhiều file DGN để xem chồng lên tờ đang mở. File chỉ đọc trên máy bạn, không lưu lên máy chủ.
