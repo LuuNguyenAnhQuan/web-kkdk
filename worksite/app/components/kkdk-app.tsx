@@ -1,0 +1,653 @@
+﻿"use client";
+
+import Image from "next/image";
+import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ROLE_HOME, ROLE_LABEL, canEdit, canReview, type Account, type Change, type Point, type SheetInfo } from "../data/sample";
+import { api, errorText, sheetKey } from "../lib/api";
+import { buildExportDgn } from "../lib/export-dgn";
+import { downloadCsv, downloadFile } from "../lib/report";
+import { mergePolygons, splitPolygon } from "../lib/kkdk/hinhthua.js";
+import { areaM2, inRing } from "../lib/sheet-geo";
+import { NO_OVERLAYS, OverlayBox, OverlayForm, switchAllLevels, type Overlays } from "./overlay-panel";
+import { logout as apiLogout, useAccounts } from "../lib/session";
+import type { ParcelEdit, WorkData } from "../lib/work-data";
+import { AdminBoard } from "./admin-board";
+import { AttrGrid } from "./attr-grid";
+import { Avatar } from "./avatar";
+import { CardForm } from "./card-dialog";
+import { CoordForm } from "./coord-dialog";
+import { GcnForm } from "./gcn-dialog";
+import { Inbox } from "./inbox";
+import { ChangesList, ChangesPanel } from "./changes-panel";
+import { ConvertDialog } from "./convert-dialog";
+import { ExportDialog, logCsv, LogDialog, MapsDialog, Modal, SwitchDialog, UnitDialog, UploadDialog } from "./dialogs";
+import { allLevels, DEFAULT_OPTIONS, LayersPanel, savedOptions, saveOption, type Level, type MapOptions } from "./layers-panel";
+import { MapView } from "./map-view";
+import { MenuBar, type MenuGroup } from "./menu-bar";
+import { DeletedDialog, HistoryDialog, PasswordDialog } from "./record-dialogs";
+import "../workspace.css";
+import { ReviewBoard } from "./review-board";
+import { notify } from "./toast";
+import { MergePanel, ParcelTip, QuickBar, SatellitePanel, SplitPanel, validMeridian, type SatelliteState } from "./tool-panels";
+
+type Tool = "tach" | "gop" | "sat" | null;
+type Dialog = "unit" | "maps" | "upload" | "log" | "export" | "switch" | "logout" | "overlay" | "cardScan" | "card" | "gcnScan" | "gcn" | "coords" | "password" | "deleted" | "convert" | null;
+
+// Ứng dụng làm việc giống web-kkdk: thanh menu, bản đồ, bảng lớp, bảng thuộc tính, lịch sử biến động.
+// Quyền theo vai trò: người nhập sửa và lưu, người kiểm duyệt duyệt và xuất, quản trị làm được tất cả.
+export function KkdkApp({ account, data }: { account: Account; data: WorkData }) {
+  const router = useRouter();
+  const { accounts, reload: reloadAccounts } = useAccounts();
+  const { parcels, log, changes, geo } = data;
+  const SHEET = data.sheetNo;
+  const live = useMemo(() => parcels.filter((p) => !p.removed), [parcels]);
+  const levels = useMemo<Level[]>(() => (geo?.levels ?? []).map((l) => ({ id: l.level, name: l.name, count: l.count })), [geo]);
+  const shownLevels = useMemo(() => (geo ? allLevels(levels) : []), [geo, levels]);
+
+  const [selectedNo, setSelectedNo] = useState<number | null>(null);
+  const [tip, setTip] = useState<{ x: number; y: number } | null>(null);
+  const [mergeNos, setMergeNos] = useState<number[]>([]);
+  const [tool, setTool] = useState<Tool>(null);
+  const [changesOpen, setChangesOpen] = useState(false);
+  const [boardOpen, setBoardOpen] = useState(account.role === "kiem"); // người kiểm duyệt mở sẵn bảng duyệt
+  // Quản trị vào trang quản trị trước, bấm "Kê khai" mới ra bản đồ và bảng thuộc tính.
+  const [page, setPage] = useState<"admin" | "kekhai">(account.role === "admin" ? "admin" : "kekhai");
+  const adminHome = account.role === "admin" && page === "admin";
+  const [viewedChange, setViewedChange] = useState<number | null>(null);
+  const [layersFolded, setLayersFolded] = useState(false);
+  const [attrFolded, setAttrFolded] = useState(false);
+  const [hiddenLevels, setHiddenLevels] = useState<Set<number>>(new Set());
+  const [activeLevel, setActiveLevel] = useState<number | null>(null);
+  const [options, setOptions] = useState<MapOptions>(DEFAULT_OPTIONS);
+  useEffect(() => setOptions(savedOptions()), []);
+  const [editing, setEditing] = useState(false);
+  const [edits, setEdits] = useState<Map<number, ParcelEdit>>(new Map());
+  const [dialog, setDialog] = useState<Dialog>(null);
+  const [historyNo, setHistoryNo] = useState<number | null>(null);
+  const [status, setStatus] = useState({ text: "Chưa mở tờ bản đồ nào. Vào Bản đồ, Nạp tờ BĐĐC hoặc Chọn đơn vị hành chính.", bad: false });
+  // Công cụ tách, gộp: thửa đang tách, đường cắt, các mảnh xem trước và lời nhắc.
+  const [splitNo, setSplitNo] = useState<number | null>(null);
+  const [cut, setCut] = useState<Point[]>([]);
+  const [preview, setPreview] = useState<Point[][] | null>(null);
+  const [toolMsg, setToolMsg] = useState("");
+  const [snap, setSnap] = useState("near");
+  const [sat, setSat] = useState<SatelliteState>({ on: false, meridian: "", opacity: 90 });
+  const [focus, setFocus] = useState<{ no: number; n: number } | null>(null);
+
+  const [overlays, setOverlays] = useState<Overlays>(NO_OVERLAYS);
+  const [tipDirty, setTipDirty] = useState(false); // thẻ thửa có sửa chưa lưu
+  const [closeAfterScan, setCloseAfterScan] = useState(false); // quét từ thẻ thửa: ghi xong thì đóng hộp quét
+  const working = useRef(false); // đang ghi lên máy chủ, chặn bấm hai lần
+  const [table, setTable] = useState<Point[] | null>(null); // ranh theo bảng toạ độ vừa đọc
+
+  // Danh mục loại đất và số màu trong bảng hiện trạng lấy từ máy chủ.
+  const [landUses, setLandUses] = useState<string[]>([]);
+  const [landIndex, setLandIndex] = useState<Record<string, number>>({});
+  useEffect(() => {
+    api<{ land_use: Record<string, string> }>("GET", "/api/meta").then((m) => setLandUses(Object.keys(m.land_use))).catch(() => undefined);
+    api<Record<string, number>>("GET", "/api/land-colors").then(setLandIndex).catch(() => undefined);
+  }, []);
+
+  // Kinh tuyến trục nhớ theo mã xã.
+  useEffect(() => {
+    setFocus(null);
+    setSat((old) => ({ ...old, on: false, meridian: geo?.maXa ? localStorage.getItem(`kkdk_meridian_${geo.maXa}`) ?? "" : "" }));
+  }, [geo]);
+  function changeSat(next: SatelliteState) {
+    setSat(next);
+    if (geo?.maXa && validMeridian(next.meridian)) localStorage.setItem(`kkdk_meridian_${geo.maXa}`, next.meridian);
+  }
+
+  // Đồng bộ với người khác: 15 giây tải lại một lần. Đang sửa dở hoặc đang tách, gộp thì chờ.
+  const unsavedCount = edits.size + (tipDirty ? 1 : 0); // sửa trên bảng và trên thẻ thửa
+  const unsaved = unsavedCount > 0;
+  const busy = unsaved || tool === "tach" || tool === "gop" || ["cardScan", "card", "gcnScan", "gcn", "coords"].includes(dialog ?? "");
+  const { reload } = data;
+  useEffect(() => {
+    if (busy) return;
+    const timer = setInterval(() => { if (!document.hidden) reload().catch(() => undefined); }, 15000);
+    return () => clearInterval(timer);
+  }, [busy, reload]);
+
+  // Đóng tab hoặc tải lại trang khi còn sửa chưa lưu: trình duyệt hỏi lại.
+  useEffect(() => {
+    if (!unsaved) return;
+    const ask = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", ask);
+    return () => window.removeEventListener("beforeunload", ask);
+  }, [unsaved]);
+
+  const selected = live.find((p) => p.no === selectedNo) ?? null;
+  const say = (text: string, bad = false) => { setStatus({ text, bad }); if (bad) notify(text); };
+  // Lỗi khi tách, gộp: hiện cả trong bảng công cụ và ở góc màn hình.
+  const toolError = (text: string) => { setToolMsg(text); notify(text); };
+
+  useEffect(() => { if (data.error) say(data.error, true); }, [data.error]);
+
+  // Mở hoặc nạp xong một tờ: báo số thửa và cảnh báo khi đọc file.
+  useEffect(() => {
+    if (!geo) return;
+    say(`Tờ ${geo.sheetNo}${geo.tenXa ? ` (${geo.tenXa})` : ""}: ${geo.rows.length} thửa theo nhãn. ${geo.warnings.join(" ")}`.trim(), geo.warnings.length > 0);
+    setHiddenLevels(new Set());
+    setTable(null);
+    setSelectedNo(null);
+    setTip(null);
+    // Sửa dở và công cụ đang mở thuộc tờ cũ, không mang sang tờ mới.
+    setEdits(new Map());
+    setTool(null);
+    setMergeNos([]);
+    setSplitNo(null); setCut([]); setPreview(null); setToolMsg("");
+  }, [geo]);
+
+  // Chạy một thao tác trên máy chủ rồi báo kết quả hoặc lỗi lên thanh trạng thái.
+  async function act(job: () => Promise<unknown>, ok: string) {
+    if (working.current) return;
+    working.current = true;
+    try { await job(); say(ok); } catch (e) { say(errorText(e), true); }
+    finally { working.current = false; }
+  }
+
+  // Rời thẻ thửa đang sửa dở: hỏi trước khi bỏ. Trả về false thì ở lại.
+  const leaveTip = () => !tipDirty || confirm(`Thửa ${selectedNo} đang sửa chưa lưu. Bỏ các sửa đó?`);
+  function closeTip() {
+    if (!leaveTip()) return;
+    setTip(null);
+    setSelectedNo(null);
+  }
+
+  // ---- Chọn thửa ----
+  function pickOnMap(no: number | null, at: { x: number; y: number }) {
+    if (tool === "gop") {
+      if (no !== null) pickMerge(mergeNos.includes(no) ? mergeNos.filter((n) => n !== no) : [...mergeNos, no]);
+      return;
+    }
+    if (tool === "tach") {
+      if (splitNo === null && no !== null) { setSplitNo(no); zoomTo(no); setToolMsg(`Thửa ${no}. Bấm các điểm trên bản đồ để vẽ đường cắt, hai đầu thò ra ngoài ranh.`); }
+      else if (splitNo === null) notify("Hãy bấm vào bên trong một thửa để chọn thửa cần tách.");
+      return;
+    }
+    if (!leaveTip()) return;
+    setSelectedNo(no);
+    setTip(no === null ? null : at);
+  }
+
+  // Điểm bấm trên bản đồ (toạ độ UOR): thêm vào đường cắt, hoặc chọn mảnh giữ số cũ khi đã xem trước.
+  function mapPoint(pt: Point) {
+    if (tool !== "tach" || splitNo === null) return;
+    if (preview) {
+      if (preview.length === 2 && inRing(pt, preview[1])) {
+        const swapped = [preview[1], preview[0]];
+        setPreview(swapped);
+        setToolMsg(describeSplit(splitNo, swapped));
+      }
+      return;
+    }
+    const line = [...cut, pt];
+    setCut(line);
+    // Đường cắt đã qua hết thửa thì hiện luôn hai mảnh, chưa qua thì vẽ tiếp.
+    const p = live.find((x) => x.no === splitNo);
+    if (p && geo && line.length >= 2) {
+      try {
+        const rings = splitPolygon(p.ring, line, geo.upm / 1000) as Point[][];
+        setPreview(rings);
+        return setToolMsg(describeSplit(p.no, rings));
+      } catch { /* chưa cắt qua hết thửa */ }
+    }
+    setToolMsg(`Thửa ${splitNo}: đường cắt có ${line.length} điểm. Vẽ tiếp tới khi cắt qua hết thửa.`);
+  }
+
+  const describeSplit = (no: number, rings: Point[][]) =>
+    `Giữ số ${no}: ${areaM2(rings[0], geo!.upm).toFixed(2)} m². Thửa mới: ${areaM2(rings[1], geo!.upm).toFixed(2)} m². Bấm vào mảnh muốn giữ số cũ.`;
+
+  function undoCut() {
+    setCut((old) => old.slice(0, -1));
+    setPreview(null);
+    setToolMsg(`Thửa ${splitNo}: đường cắt có ${Math.max(0, cut.length - 1)} điểm.`);
+  }
+
+  function previewSplit() {
+    const p = live.find((x) => x.no === splitNo);
+    if (!p || !geo) return;
+    try {
+      const rings = splitPolygon(p.ring, cut, geo.upm / 1000) as Point[][];
+      setPreview(rings);
+      setToolMsg(describeSplit(p.no, rings));
+    } catch (e) { setPreview(null); toolError(errorText(e)); }
+  }
+
+  // Chọn thửa để gộp. Đủ hai thửa trở lên thì hiện luôn ranh sau gộp.
+  function pickMerge(nos: number[]) {
+    setMergeNos(nos);
+    setPreview(null);
+    setToolMsg("");
+    const rings = nos.flatMap((no) => { const p = live.find((x) => x.no === no); return p ? [p.ring] : []; });
+    if (!geo || rings.length < 2) return;
+    const list = `Đang chọn: ${nos.join(", ")}.`;
+    try {
+      const ring = mergePolygons(rings, geo.upm / 1000) as Point[];
+      setPreview([ring]);
+      setToolMsg(`${list} Diện tích sau gộp: ${areaM2(ring, geo.upm).toFixed(2)} m².`);
+    } catch (e) { setToolMsg(`${list} ${errorText(e)}`); }
+  }
+
+  async function saveChange() {
+    if (!preview || working.current) return;
+    working.current = true;
+    try {
+      if (tool === "tach" && splitNo !== null) await data.addChange("tach", [splitNo], preview);
+      else await data.addChange("gop", mergeNos, preview);
+      afterChangeSaved("Đã lưu, đang chờ duyệt. Vào Công cụ, Lịch sử biến động để duyệt.");
+    } catch (e) { setToolMsg(errorText(e)); say(errorText(e), true); }
+    finally { working.current = false; }
+  }
+
+  function selectFromGrid(no: number) {
+    if (no !== selectedNo && !leaveTip()) return;
+    if (no === selectedNo && tipDirty) return zoomTo(no); // giữ thẻ đang sửa dở
+    setSelectedNo(no);
+    setTip(null);
+    zoomTo(no);
+  }
+
+  // Phóng bản đồ tới một thửa.
+  function zoomTo(no: number) {
+    setFocus((old) => ({ no, n: (old?.n ?? 0) + 1 }));
+  }
+
+  // ---- Sửa và lưu kê khai ----
+  function edit(no: number, change: ParcelEdit) {
+    setEdits((old) => {
+      const next = new Map(old);
+      const original = parcels.find((p) => p.no === no)!;
+      const merged: ParcelEdit = { ...next.get(no), ...change };
+      for (const key of Object.keys(merged) as (keyof ParcelEdit)[]) if (merged[key] === original[key]) delete merged[key];
+      if (Object.keys(merged).length) next.set(no, merged); else next.delete(no);
+      return next;
+    });
+  }
+
+  function toggleEdit() {
+    if (editing && edits.size && !confirm(`Còn ${edits.size} thửa sửa chưa lưu. Bỏ các sửa đó?`)) return;
+    if (editing) setEdits(new Map());
+    setEditing(!editing);
+  }
+
+  // Thửa do người khác kê khai trước: báo cho người đang lưu biết.
+  function confirmOthers(nos: number[]) {
+    const others = nos.map((no) => parcels.find((p) => p.no === no)!).filter((p) => p.declaredBy && p.declaredBy !== account.username);
+    return !others.length || confirm(`${others.map((p) => `Thửa đất số ${p.no} đã được ${p.declaredBy} sửa.`).join("\n")}\n\nBạn vẫn muốn lưu?`);
+  }
+
+  async function save() {
+    if (working.current || !confirmOthers([...edits.keys()])) return;
+    working.current = true;
+    const { saved, failed } = await data.saveEdits(edits).finally(() => { working.current = false; });
+    // Thửa lưu lỗi giữ lại để sửa tiếp, thửa đã lưu thì bỏ khỏi danh sách sửa.
+    setEdits(new Map([...edits].filter(([no]) => failed.some((f) => f.no === no))));
+    if (failed.length) say(`Đã lưu ${saved} thửa. ${failed.map((f) => `Thửa ${f.no}: ${f.message}`).join(" ")}`, true);
+    else say(`Đã lưu ${saved} thửa, chuyển sang chờ duyệt.`);
+  }
+
+  // Ghi một thửa: từ thẻ thửa hoặc từ giấy tờ vừa đọc.
+  async function saveCard(no: number, change: ParcelEdit, version?: number) {
+    const { failed } = await data.saveEdits(new Map([[no, change]]), version);
+    if (failed.length) say(`Thửa ${no}: ${failed[0].message}`, true);
+    else say(`Đã ghi thông tin vào thửa ${no}, chuyển sang chờ duyệt.`);
+    return !failed.length;
+  }
+  async function saveScan(no: number, change: ParcelEdit) {
+    const ok = await saveCard(no, change);
+    if (ok && closeAfterScan) setDialog(null);
+    return ok;
+  }
+
+  function openScan(kind: "cardScan" | "card" | "gcnScan" | "gcn", fromTip = false) {
+    if (!geo) return say("Chưa mở tờ bản đồ nào.", true);
+    if (unsaved) return say("Lưu hoặc huỷ các sửa thuộc tính trước khi đọc giấy tờ.", true);
+    setCloseAfterScan(fromTip);
+    setDialog(kind);
+  }
+
+  async function removeSelected() {
+    if (!selected) return;
+    if (!confirm(`Xoá thửa ${selected.no}, tờ ${SHEET} khỏi bảng dữ liệu? Khôi phục được ở Công cụ, Thửa đã xoá.`)) return;
+    const no = selected.no;
+    await act(() => data.removeParcel(no), `Đã xoá thửa ${no}.`);
+    setSelectedNo(null);
+    setTip(null);
+  }
+
+  // ---- Công cụ ----
+  function openTool(next: Tool) {
+    if (unsaved && (next === "tach" || next === "gop")) return say("Lưu hoặc huỷ các sửa thuộc tính trước khi biến động.", true);
+    if (next && !leaveTip()) return;
+    if (next && !geo) return say("Chưa mở tờ bản đồ nào.", true);
+    setTool(next);
+    setTip(null);
+    setMergeNos([]);
+    // Đang chọn sẵn một thửa thì tách luôn thửa đó, không bắt chọn lại.
+    const preset = next === "tach" ? selected?.no ?? null : null;
+    setSplitNo(preset); setCut([]); setPreview(null);
+    if (preset !== null) zoomTo(preset);
+    setToolMsg(next !== "tach" ? "" : preset === null ? "Chọn thửa cần tách trên bản đồ." : `Thửa ${preset}. Bấm các điểm để vẽ đường cắt qua hai đầu ranh.`);
+  }
+
+  function afterChangeSaved(text: string) {
+    setTool(null);
+    setMergeNos([]);
+    setSplitNo(null); setCut([]); setPreview(null); setToolMsg("");
+    setChangesOpen(true);
+    say(text);
+  }
+
+  // Nút nhanh Vệ tinh: đã có kinh tuyến trục thì bật tắt ngay, chưa có thì mở bảng để nhập.
+  function toggleSatellite() {
+    if (!geo) return say("Chưa mở tờ bản đồ nào.", true);
+    if (validMeridian(sat.meridian)) setSat({ ...sat, on: !sat.on }); else openTool("sat");
+  }
+
+  function viewChange(c: Change) {
+    setViewedChange(c.id);
+    const first = [...c.before, ...c.after].find((no) => live.some((p) => p.no === no));
+    if (first !== undefined) selectFromGrid(first);
+  }
+
+  // ---- Phím tắt ----
+  function onKey(e: KeyboardEvent) {
+    // Đang mở hộp thoại, menu hoặc ở trang Admin thì để nơi đó tự xử lý.
+    if (adminHome || e.isComposing || document.querySelector("dialog[open], .drop, .ctx")) return;
+    const target = e.target instanceof Element ? e.target : document.body;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+      e.preventDefault(); // không mở hộp lưu trang của trình duyệt
+      if (e.repeat) return;
+      if (tipDirty) document.querySelector<HTMLFormElement>(".tip-form")?.requestSubmit();
+      else if (edits.size) save();
+      else if (preview) saveChange();
+      else notify("Chưa có thay đổi nào để lưu.");
+      return;
+    }
+    if (e.key === "Escape") return tool ? openTool(null) : tip ? closeTip() : undefined;
+    if ((tool !== "tach" && tool !== "gop") || target.closest("input:not([type=checkbox]), select, textarea")) return;
+    if (e.key === "Backspace" && tool === "tach" && cut.length) { e.preventDefault(); undoCut(); }
+    if (e.key === "Enter" && !e.repeat && !target.closest("button")) {
+      if (preview) saveChange(); else notify(tool === "tach" ? "Đường cắt chưa cắt qua hết thửa." : "Chọn ít nhất 2 thửa chung cạnh để gộp.");
+    }
+  }
+  const keyRef = useRef(onKey);
+  keyRef.current = onKey;
+  useEffect(() => {
+    const listen = (e: KeyboardEvent) => keyRef.current(e);
+    window.addEventListener("keydown", listen, true);
+    return () => window.removeEventListener("keydown", listen, true);
+  }, []);
+
+  // ---- Bảng lớp ----
+  const toggleLevel = (id: number, on: boolean) =>
+    setHiddenLevels((old) => { const next = new Set(old); if (on) next.delete(id); else next.add(id); return next; });
+  const setAllLevels = (on: boolean) =>
+    setHiddenLevels(on ? new Set() : new Set(shownLevels.map((l) => l.id).filter((id) => id !== activeLevel)));
+  const setOption = (key: keyof MapOptions, on: boolean) => { saveOption(key, on); setOptions((old) => ({ ...old, [key]: on })); };
+  const pickLevel = (id: number) => { setActiveLevel(id); toggleLevel(id, true); };
+
+  // ---- Phiên ----
+  async function logout() {
+    await apiLogout();
+    router.push("/");
+  }
+
+  async function openSheet(s: SheetInfo) {
+    if (edits.size && !confirm(`Còn ${edits.size} thửa sửa chưa lưu. Bỏ các sửa đó để mở tờ khác?`)) return;
+    if (!leaveTip()) return;
+    setEdits(new Map());
+    setTool(null);
+    say(`Đang tải tờ ${s.to} từ máy chủ...`);
+    try { await data.openSheet(sheetKey(s.maXa, s.to)); } catch (e) { say(`Không mở được tờ ${s.to}: ${errorText(e)}`, true); }
+  }
+
+  async function deleteSheet(s: SheetInfo) {
+    if (!confirm(`Ẩn tờ ${s.to} khỏi danh sách? Dữ liệu kê khai vẫn giữ, nạp lại tờ sẽ hiện lại.`)) return;
+    await act(() => data.deleteMap(sheetKey(s.maXa, s.to)), `Đã ẩn tờ ${s.to}.`);
+  }
+
+  async function exportDgn(level: number, withLog: boolean, onlyApproved: boolean) {
+    if (!geo || !data.key) return say("Chưa mở tờ bản đồ nào.", true);
+    if (unsaved && !confirm(`Còn ${unsavedCount} thửa sửa chưa lưu; file xuất dùng dữ liệu đã lưu. Vẫn xuất?`)) return;
+    try {
+      const r = await buildExportDgn(geo, data.key, level, onlyApproved);
+      if (r.failed.length && !confirm(`${r.failed.length} thửa không bảo đảm nhãn nằm trọn trong ranh: ${r.failed.slice(0, 10).join(", ")}. Vẫn xuất?`)) return say("Đã dừng xuất DGN.", true);
+      const name = data.sheets.find((s) => sheetKey(s.maXa, s.to) === data.key)?.dgn.replace(/\.dgn$/i, "") ?? `to${SHEET}`;
+      downloadFile(`${name}_nhan_chu.dgn`, new Uint8Array(r.bytes), "application/octet-stream");
+      if (withLog) downloadCsv(`log_toan_bo_to${SHEET}.csv`, logCsv(log, accounts));
+      say(`Đã xuất ${name}_nhan_chu.dgn: ${r.count} nhãn ở level ${level}. ${r.warnings.join(" ")}`.trim(), r.warnings.length > 0);
+    } catch (e) { say(errorText(e), true); }
+  }
+
+  const reviewer = canReview(account.role);
+  const menus: MenuGroup[] = [
+    { label: "Hệ thống", items: [
+      { label: "Chọn đơn vị hành chính", onClick: () => setDialog("unit") },
+      { label: "Xuất lịch sử kê khai", onClick: () => setDialog("log") },
+      { label: "Bảng duyệt và tổng hợp", hidden: !reviewer, onClick: () => { setPage("kekhai"); setBoardOpen(true); } },
+      { label: "Quản lý tài khoản", hidden: account.role !== "admin", onClick: () => setPage("admin") },
+      { label: "Đổi mật khẩu", onClick: () => setDialog("password") },
+      { label: "Đăng nhập tài khoản khác", onClick: () => setDialog("switch") },
+      { label: "Đăng xuất", onClick: () => setDialog("logout") },
+    ] },
+    { label: "Bản đồ", items: [
+      { label: "Nạp tờ BĐĐC", onClick: () => unsaved ? say("Lưu hoặc huỷ các sửa thuộc tính trước khi nạp tờ.", true) : setDialog("upload") },
+      { label: "Quản lý bản đồ", onClick: () => setDialog("maps") },
+      { label: "Ốp bản đồ phụ", disabled: !geo, title: geo ? undefined : "Mở một tờ bản đồ trước", onClick: () => setDialog("overlay") },
+      { label: "Chèn ảnh UAV", disabled: true, title: "Chưa có trong bản mẫu" },
+      { label: "Xuất bản đồ kê khai", hidden: !reviewer, onClick: () => setDialog("export") },
+    ] },
+    { label: "Công cụ", items: [
+      { label: "Tách thửa", onClick: () => openTool("tach") },
+      { label: "Gộp thửa", onClick: () => openTool("gop") },
+      { label: "Lịch sử biến động", onClick: () => setChangesOpen(true) },
+      { label: "Ảnh vệ tinh", onClick: () => openTool("sat") },
+      { label: "Chuyển đổi file", onClick: () => setDialog("convert") },
+      { label: "Thửa đã xoá", hidden: !reviewer, onClick: () => setDialog("deleted") },
+    ] },
+    { label: "Quét OCR", items: [
+      { label: "Quét CCCD", title: "Chụp căn cước bằng camera", onClick: () => openScan("cardScan") },
+      { label: "Quét GCN", title: "Chụp sổ đỏ bằng camera", onClick: () => openScan("gcnScan") },
+      { label: "Đọc CCCD", title: "Đọc căn cước từ ảnh có sẵn", onClick: () => openScan("card") },
+      { label: "Đọc GCN", title: "Đọc sổ đỏ từ ảnh có sẵn", onClick: () => openScan("gcn") },
+      { label: "Đọc bảng toạ độ", title: "Đọc bảng toạ độ góc ranh từ ảnh", onClick: () => setDialog("coords") },
+    ] },
+  ];
+
+  const changesProps = {
+    account, changes, viewedId: viewedChange, onView: viewChange,
+    onReview: (id: number, decision: "duyet" | "huy") => act(() => data.reviewChange(id, decision), decision === "duyet" ? "Đã duyệt biến động." : "Đã huỷ biến động."),
+    onHide: (id?: number) => act(() => data.hideChanges(id), "Đã xoá khỏi lịch sử biến động."),
+  };
+
+  return (
+    <div className="kkdk">
+      <header className="kk-bar">
+        <span className="bar-logo"><Image src="/images/samcom-logo.webp" alt="Logo SAMCOM" width={150} height={90} priority /></span>
+        <h1 className="brand-title">KÊ KHAI ĐĂNG KÝ ĐẤT ĐAI</h1>
+        {account.role === "admin" && (
+          <nav className="page-nav" aria-label="Điều hướng">
+            <button type="button" aria-current={page === "admin" ? "page" : undefined} onClick={() => setPage("admin")}>Admin</button>
+            <button type="button" aria-current={page === "kekhai" ? "page" : undefined} onClick={() => setPage("kekhai")}>Kê khai</button>
+          </nav>
+        )}
+        <MenuBar groups={adminHome ? menus.slice(0, 1) : menus} />
+        <span className="grow" />
+        <Inbox sheetKey={data.key} onOpen={(no) => { setPage("kekhai"); selectFromGrid(no); }} />
+        <span className="author">Chi nhánh miền Trung, Công ty TNHH MTV Trắc địa Bản đồ<br />Tác giả: Lưu Nguyễn Anh Quân - Trần Đức Linh</span>
+        <Avatar name={account.name} />
+        <span className={`role-chip role-${account.role}`}>{ROLE_LABEL[account.role]}</span>
+        <span className="who" title={account.username}>{account.name}</span>
+      </header>
+
+      <div className={`status${status.bad ? " bad" : ""}`} role="status">{status.text}</div>
+
+      {adminHome && (
+        <main className="admin-home">
+          <AdminBoard me={account} accounts={accounts} reloadAccounts={reloadAccounts} data={data} onMessage={say} />
+        </main>
+      )}
+
+      <div className="workspace-row" hidden={adminHome}>
+        {boardOpen && reviewer && (
+          <ReviewBoard reviewer={account} accounts={accounts} data={data} selectedNo={selectedNo} onSelect={selectFromGrid} onMessage={say} onClose={() => setBoardOpen(false)} changesList={<ChangesList {...changesProps} waitingFirst />} />
+        )}
+        {changesOpen && <ChangesPanel {...changesProps} onClose={() => setChangesOpen(false)} />}
+
+        <section className="center">
+          <MapView
+            geo={geo}
+            parcels={live}
+            changes={changes}
+            picking={tool === "tach" || tool === "gop"}
+            selected={tool === "gop" ? mergeNos : tool === "tach" ? (splitNo === null ? [] : [splitNo]) : selectedNo === null ? [] : [selectedNo]}
+            hiddenLevels={hiddenLevels}
+            options={options}
+            landIndex={landIndex}
+            table={table}
+            cut={tool === "tach" ? cut : undefined}
+            preview={tool ? preview : null}
+            onPick={pickOnMap}
+            onPoint={mapPoint}
+            snapMode={tool === "tach" && splitNo !== null && !preview ? snap : null}
+            satellite={sat.on && validMeridian(sat.meridian) ? { meridian: Number(sat.meridian), opacity: sat.opacity / 100 } : null}
+            focus={focus}
+            overlays={overlays.files}
+          >
+            {table && <button type="button" className="map-reset map-table" onClick={() => setTable(null)}>Xoá ranh toạ độ</button>}
+            {geo && (
+              <QuickBar
+                tool={tool}
+                satellite={sat.on && validMeridian(sat.meridian)}
+                landUse={options.fillLandUse}
+                onSplit={() => openTool(tool === "tach" ? null : "tach")}
+                onMerge={() => openTool(tool === "gop" ? null : "gop")}
+                onSatellite={toggleSatellite}
+                onLandUse={() => setOption("fillLandUse", !options.fillLandUse)}
+              />
+            )}
+            {tip && selected && !tool && (
+              <ParcelTip
+                key={selected.no}
+                sheet={SHEET}
+                parcel={selected}
+                at={tip}
+                account={account}
+                editable={canEdit(account.role) && selected.status !== "duyet" && !edits.has(selected.no)}
+                onSave={async (change, version) => confirmOthers([selected.no]) && saveCard(selected.no, change, version)}
+                onDirty={setTipDirty}
+                onScan={(kind) => openScan(kind, true)}
+                onClose={closeTip}
+                onHistory={() => setHistoryNo(selected.no)}
+                onReview={(decision, note) => act(() => data.review(selected.no, decision, note), `Đã ${decision === "duyet" ? "duyệt" : selected.status === "duyet" ? "mở lại" : "trả lại"} thửa ${selected.no}.`)}
+              />
+            )}
+            {tool === "tach" && (
+              <SplitPanel
+                snap={snap}
+                onSnap={setSnap}
+                info={toolMsg}
+                points={cut.length}
+                canPreview={splitNo !== null && cut.length >= 2}
+                canSave={preview !== null}
+                onUndo={undoCut}
+                onPreview={previewSplit}
+                onSave={saveChange}
+                onClose={() => openTool(null)}
+              />
+            )}
+            {tool === "gop" && (
+              <MergePanel
+                info={toolMsg || (mergeNos.length === 0 ? "Bấm các thửa chung cạnh trên bản đồ để chọn." : `Đang chọn: ${mergeNos.join(", ")}.`)}
+                canSave={preview !== null}
+                onSave={saveChange}
+                onClose={() => openTool(null)}
+              />
+            )}
+            {tool === "sat" && <SatellitePanel value={sat} onChange={changeSat} onClose={() => openTool(null)} />}
+          </MapView>
+
+          <AttrGrid
+            sheet={SHEET}
+            parcels={live}
+            selectedNo={selectedNo}
+            onSelect={selectFromGrid}
+            canEditRole={canEdit(account.role)}
+            canDelete={reviewer}
+            editing={editing}
+            onToggleEdit={toggleEdit}
+            edits={edits}
+            onEdit={edit}
+            onSave={save}
+            onDelete={removeSelected}
+            folded={attrFolded}
+            onFold={() => setAttrFolded(!attrFolded)}
+          />
+        </section>
+
+        <LayersPanel
+          levels={shownLevels}
+          folded={layersFolded}
+          onFold={() => setLayersFolded(!layersFolded)}
+          hidden={hiddenLevels}
+          activeLevel={activeLevel}
+          onToggle={toggleLevel}
+          onAll={setAllLevels}
+          onAllOverlay={(on) => setOverlays((old) => switchAllLevels(old, on))}
+          overlayBox={<OverlayBox value={overlays} onChange={setOverlays} />}
+          onActive={pickLevel}
+          options={options}
+          onOption={setOption}
+        />
+      </div>
+
+      <Modal open={dialog === "card" || dialog === "cardScan"} onClose={() => setDialog(null)} title={dialog === "cardScan" ? "Quét căn cước (CCCD)" : "Đọc căn cước (CCCD) từ ảnh"}>
+        <CardForm camera={dialog === "cardScan"} sheet={SHEET} parcels={live} initialNo={selectedNo} onSave={saveScan} />
+      </Modal>
+
+      <Modal open={dialog === "gcn" || dialog === "gcnScan"} onClose={() => setDialog(null)} title={dialog === "gcnScan" ? "Quét giấy chứng nhận (GCN)" : "Đọc giấy chứng nhận (GCN) từ ảnh"}>
+        <GcnForm camera={dialog === "gcnScan"} sheet={SHEET} findOwner={async (no) => live.find((p) => String(p.no) === no) ?? null} initialNo={selectedNo} onSave={saveScan} />
+      </Modal>
+
+      <Modal open={dialog === "coords"} onClose={() => setDialog(null)} title="Đọc bảng toạ độ">
+        <CoordForm geo={geo} parcels={live} onDraw={(ring, text) => { setTable(ring); setDialog(null); say(text); }} />
+      </Modal>
+
+      <Modal open={dialog === "overlay"} onClose={() => setDialog(null)} title="Ốp bản đồ phụ">
+        <OverlayForm hidden={overlays.hidden} onChange={setOverlays} onDone={(text, bad) => { setDialog(null); setLayersFolded(false); say(text, bad); }} />
+      </Modal>
+
+      <Modal open={dialog === "convert"} onClose={() => setDialog(null)} title="Chuyển đổi file">
+        {dialog === "convert" && <ConvertDialog geo={geo} parcels={live} reviewer={reviewer} unsaved={unsavedCount} meridian={sat.meridian} onMeridian={(meridian) => changeSat({ ...sat, meridian })} onDone={say} />}
+      </Modal>
+
+      <datalist id="land-use-list">{["ONT+CLN", ...landUses].map((u) => <option key={u} value={u} />)}</datalist>
+
+      <UnitDialog open={dialog === "unit"} onClose={() => setDialog(null)} sheets={data.sheets} onOpenSheet={openSheet} />
+      <MapsDialog open={dialog === "maps"} onClose={() => setDialog(null)} account={account} accounts={accounts} sheets={data.sheets} onOpenSheet={openSheet} onDelete={deleteSheet} />
+      <UploadDialog open={dialog === "upload"} onClose={() => setDialog(null)} onSubmit={async (input) => {
+        const r = await data.uploadSheet(input);
+        say(`Đã nạp tờ ${r.sheetNo}: ${r.parcels} thửa theo nhãn. CSDL thêm ${r.added}, cập nhật ${r.updated}, giữ nguyên ${r.kept} thửa khác nhãn trong file. ${r.warnings.join(" ")}`.trim(), r.warnings.length > 0);
+      }} />
+      <LogDialog open={dialog === "log"} onClose={() => setDialog(null)} sheet={SHEET} log={log} accounts={accounts} onDone={say} />
+      <ExportDialog open={dialog === "export"} onClose={() => setDialog(null)} levels={levels} onExport={exportDgn} />
+      <HistoryDialog no={historyNo} sheet={data.key} onClose={() => setHistoryNo(null)} />
+      <DeletedDialog open={dialog === "deleted"} parcels={parcels.filter((p) => p.deleted)} onRestore={(no) => act(() => data.restoreParcel(no), `Đã khôi phục thửa ${no}.`)} onClose={() => setDialog(null)} />
+      <PasswordDialog open={dialog === "password"} onClose={() => setDialog(null)} onDone={say} />
+      <SwitchDialog open={dialog === "switch"} onClose={() => setDialog(null)} onSwitch={(a) => window.location.assign(ROLE_HOME[a.role])} />
+      <Modal open={dialog === "logout"} onClose={() => setDialog(null)} title="Đăng xuất">
+        <p>Đăng xuất tài khoản {account.name}?{unsaved ? ` Còn ${unsavedCount} thửa sửa chưa lưu.` : ""}</p>
+        <div className="row end">
+          <button type="button" onClick={() => setDialog(null)}>Huỷ</button>
+          <button type="button" className="primary" onClick={logout}>Đăng xuất</button>
+        </div>
+      </Modal>
+    </div>
+  );
+}
+
+

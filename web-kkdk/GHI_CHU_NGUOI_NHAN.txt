@@ -1,0 +1,4 @@
+﻿Lưu ý khi nhận source:
+- test/chay_test_cs.ps1 XOÁ database kkdk_test (phải thêm -XacNhan). Đừng chạy nếu đang dùng database đó.
+- test/khao_sat_dgn, test/microstation, test/gtp_may_chu_thu.mjs trỏ đường dẫn cứng D:\Macro\... trên máy gốc, sang máy khác phải sửa đường dẫn.
+- Đổi mật khẩu quản trị khác các mật khẩu thử có sẵn trong test.

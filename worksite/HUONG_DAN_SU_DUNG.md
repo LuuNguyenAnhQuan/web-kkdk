@@ -1,0 +1,316 @@
+# Hướng dẫn sử dụng web Kê khai đăng ký đất đai
+
+Chi nhánh miền Trung, Công ty TNHH MTV Trắc địa Bản đồ. Tác giả: Lưu Nguyễn Anh Quân, Trần Đức Linh. Bản ngày 22/12/2026.
+
+## 1. Web dùng để làm gì
+
+Web nội bộ để kê khai thông tin chủ sử dụng đất trên tờ bản đồ địa chính (file DGN). Nhân viên kê khai, Đội trưởng duyệt, Admin quản lý hệ thống. Dữ liệu lưu trên máy chủ của đơn vị, mọi lần sửa đều có lịch sử.
+
+Quy trình chung:
+
+1. Nạp tờ bản đồ (file DGN, kèm GTP nếu có).
+2. Kê khai từng thửa: gõ tay, đọc từ căn cước hoặc đọc từ sổ đỏ.
+3. Đội trưởng duyệt hoặc trả lại kèm lý do.
+4. Xuất file DGN và báo cáo.
+
+### Trạng thái của thửa
+
+| Trạng thái | Nghĩa | Sửa được không |
+|---|---|---|
+| Chưa kê khai | Chỉ có thông tin đọc từ nhãn bản đồ | Được |
+| Chờ duyệt | Đã lưu kê khai, đợi duyệt | Được |
+| Trả lại | Người duyệt yêu cầu sửa, có lý do | Được, lưu lại thì về Chờ duyệt |
+| Đã duyệt | Đã chốt | Không, trừ khi được mở lại |
+
+### Ai thấy gì
+
+| Nội dung | Người kê khai thửa đó, Đội trưởng, Admin | Người khác |
+|---|---|---|
+| Kê khai chờ duyệt hoặc bị trả lại | Thấy giá trị mới | Thấy giá trị cũ (bản đã công bố), trạng thái vẫn đổi |
+| Kê khai đã duyệt | Thấy | Thấy |
+| Tách, gộp chờ duyệt | Người tạo, Đội trưởng, Admin thấy | Thấy ranh cũ |
+
+Màn hình tự tải lại dữ liệu 15 giây một lần. Đang sửa dở hoặc đang tách, gộp thì chờ lưu xong mới tải.
+
+### Hòm thư
+
+Nút **Hòm thư** trên thanh trên cùng. Khi có người sửa, tách hoặc gộp thửa mà người khác đã kê khai, hai nơi nhận thư: người sửa gần nhất trước đó và mọi Đội trưởng. Số màu đỏ là số thư chưa đọc. Đóng hòm thư là đánh dấu đã đọc. Bấm **Xem thửa** để tới thửa đó (khi đang mở đúng tờ).
+
+### Ai làm được gì
+
+| Việc | Nhân viên | Đội trưởng | Admin |
+|---|---|---|---|
+| Xem bản đồ, lọc, xem lịch sử thửa | ✓ | ✓ | ✓ |
+| Nạp tờ bản đồ | ✓ | ✓ | ✓ |
+| Sửa trực tiếp trên bảng thuộc tính | ✓ | | ✓ |
+| Ghi thông tin từ căn cước, sổ đỏ | ✓ | ✓ | ✓ |
+| Tách, gộp thửa | ✓ | ✓ | ✓ |
+| Duyệt, trả lại (kể cả việc mình làm) | | ✓ | ✓ |
+| Mở lại thửa đã duyệt | | ✓ | ✓ |
+| Xoá, khôi phục thửa | | ✓ | ✓ |
+| Xuất file DGN, báo cáo tổng hợp | | ✓ | ✓ |
+| Xuất lịch sử kê khai (CSV) | ✓ | ✓ | ✓ |
+| Ẩn tờ bản đồ | | | ✓ |
+| Quản lý tài khoản, nhật ký hệ thống | | | ✓ |
+
+## 2. Đăng nhập và tài khoản
+
+- Mở địa chỉ web, nhập tên đăng nhập và mật khẩu do Admin cấp. Web tự chuyển tới trang của vai trò.
+- Nhập sai 5 lần thì tài khoản bị khoá 15 phút.
+- Phiên đăng nhập dài 8 giờ, hết giờ phải đăng nhập lại.
+- Đổi mật khẩu: **Hệ thống → Đổi mật khẩu**. Mật khẩu mới ít nhất 10 ký tự, có cả chữ và số, không chứa tên đăng nhập hay chuỗi dễ đoán như `123456`. Các thiết bị khác bị đăng xuất.
+- Đổi ảnh đại diện: bấm vào hình tròn cạnh tên, chọn ảnh.
+- **Hệ thống → Đăng nhập tài khoản khác** hoặc **Đăng xuất**.
+
+## 3. Màn hình làm việc
+
+| Khu vực | Có gì |
+|---|---|
+| Thanh trên cùng | Menu Hệ thống, Bản đồ, Công cụ, Quét OCR, tên người đang dùng |
+| Dòng thông báo | Kết quả thao tác vừa làm. Lỗi hiện thêm ở góc phải màn hình |
+| Giữa | Bản đồ |
+| Dưới | Bảng dữ liệu thuộc tính |
+| Phải | Bảng lớp bản đồ, có danh sách bản đồ ốp ở trên cùng |
+| Trái | Bảng duyệt, lịch sử biến động (khi mở) |
+
+Trên bản đồ: kéo để di chuyển, cuộn chuột để phóng to thu nhỏ, bấm **Thu về vừa khung** để xem cả tờ. Bấm vào một thửa để xem thẻ thông tin và lịch sử sửa.
+
+Góc trên bên phải bản đồ có nút nhanh: **Tách**, **Gộp**, **Vệ tinh**, **Loại đất**.
+
+### Phím tắt
+
+| Phím | Việc |
+|---|---|
+| Ctrl+S | Lưu phần đang sửa |
+| Esc | Đóng thẻ thửa hoặc công cụ đang mở |
+| Enter trong ô tìm | Tới thửa tìm thấy |
+| Enter, Shift+Enter trong bảng | Xuống dòng dưới, lên dòng trên cùng cột |
+| Backspace khi tách thửa | Xoá điểm cắt cuối |
+| Enter khi tách, gộp | Lưu |
+
+## 4. Chức năng bản đồ
+
+### Nạp tờ BĐĐC
+
+**Bản đồ → Nạp tờ BĐĐC**
+
+1. Chọn file DGN (V8), thêm file GTP nếu có.
+2. Nhập Tỉnh, thành phố. Không có GTP thì nhập thêm mã xã.
+3. Bấm **Nạp**.
+
+Số tờ tự nhận từ file. Kiểm tra kỹ mã xã, vì nhập sai sẽ tạo ra một tờ khác. Nạp lại một tờ thì các thửa đã kê khai được giữ nguyên.
+
+Tờ đã có dữ liệu mà Nhân viên nạp lại thì tên chủ, địa chỉ, loại đất và diện tích của thửa cũ không đổi, thửa mới chỉ có số thửa và diện tích. Muốn cập nhật theo nhãn trong file, Đội trưởng hoặc Admin nạp lại.
+
+### Mở tờ khác
+
+- **Hệ thống → Chọn đơn vị hành chính**: chọn Tỉnh, Xã, Tờ.
+- **Bản đồ → Quản lý bản đồ**: danh sách tờ, người nạp, ngày nạp. Bấm **Mở**. Admin có thêm nút **Xoá**, nút này chỉ ẩn tờ và vẫn giữ dữ liệu kê khai.
+
+### Lớp bản đồ (bên phải)
+
+- Bật, tắt từng level. Nháy đúp một level để đặt làm active.
+- Bấm **chuột phải** trong bảng để bật hoặc tắt tất cả level.
+- Bấm nút mũi tên ở đầu bảng để thu gọn.
+- Tô màu theo trạng thái duyệt. Mặc định tắt.
+- Tô màu thửa theo loại đất, dùng bảng màu hiện trạng HTSDD của phần mềm gốc.
+- Hiện tên người kê khai.
+- Nền đen như V8i. Mặc định bật.
+
+Kiểu nét, cell và chữ vẽ theo đúng file DGN. Chữ giữ kích thước thật trên bản đồ nên phóng to thì chữ to theo.
+
+### Ốp bản đồ phụ
+
+**Bản đồ → Ốp bản đồ phụ**: chọn một hay nhiều file DGN để xem chồng lên tờ đang mở. File chỉ đọc trên máy bạn, không lưu lên máy chủ.
+
+Bản đồ ốp nằm trên cùng của bảng lớp. Ở đó bạn bật tắt, khoá, gỡ từng bản đồ và bật tắt level của bản đồ ốp. Bấm chuột phải trong ô này để bật hoặc tắt tất cả level của bản đồ ốp. Đổi tờ thì bản đồ ốp vẫn giữ, tải lại trang thì phải ốp lại.
+
+### Ảnh vệ tinh
+
+**Công cụ → Ảnh vệ tinh**: nhập kinh tuyến trục VN-2000 của tỉnh (ví dụ 107.75), bật ảnh, chỉnh độ đậm. Cần có Internet. Ảnh lệch nhiều thường do nhập sai kinh tuyến.
+
+### Chuyển đổi file
+
+**Công cụ → Chuyển đổi file**. File được xử lý ngay trên trình duyệt, không gửi lên máy chủ.
+
+| Việc | Ai dùng |
+|---|---|
+| Tờ đang mở sang Excel, DXF, GeoJSON, KML | Đội trưởng, Admin |
+| File DGN trên máy sang DXF | Mọi người |
+| Nhiều ảnh sang một file PDF | Mọi người |
+
+GeoJSON và KML cần kinh tuyến trục của tỉnh để đổi sang kinh độ, vĩ độ. Số định danh và điện thoại chỉ có trong file khi đánh dấu **Kèm số định danh và điện thoại**.
+
+## 5. Kê khai
+
+### Sửa ngay trên thẻ thửa (Nhân viên, Admin)
+
+1. Bấm vào thửa trên bản đồ.
+2. Bấm **Sửa**, sửa thông tin rồi bấm **Lưu**. Thửa chuyển sang Chờ duyệt.
+
+Trên thẻ còn có nút **Quét CCCD** và **Quét GCN**, số thửa điền sẵn. Thửa đã duyệt thì phải mở lại mới sửa được.
+
+### Sửa trên bảng thuộc tính (Nhân viên, Admin)
+
+1. Bấm **Mở khoá**.
+2. Sửa tên chủ, số định danh, điện thoại, loại đất, địa chỉ. Đánh dấu Cấp mới hoặc Cấp đổi.
+3. Bấm **Lưu**. Các thửa vừa sửa chuyển sang Chờ duyệt.
+
+Nếu thửa đã có người khác kê khai, web hỏi lại trước khi lưu. Nếu người khác vừa sửa cùng thửa đó, web báo lỗi để bạn không ghi đè.
+
+Đóng tab khi còn sửa chưa lưu thì trình duyệt hỏi lại.
+
+Tìm thửa: gõ số thửa, tên chủ, số định danh hoặc số điện thoại vào ô tìm, hoặc bấm **Lọc** để lọc theo từng cột. Bấm một dòng thì bản đồ chạy tới thửa đó. Bấm một thửa trên bản đồ thì bảng cuộn tới dòng của thửa.
+
+### Quét OCR
+
+Menu **Quét OCR** có năm mục. **Quét** dùng camera của máy, **Đọc** dùng ảnh có sẵn. Ảnh được xử lý ngay trên trình duyệt, không gửi đi đâu.
+
+**Quét CCCD, Đọc CCCD**
+
+1. Nhập số thửa.
+2. Chụp hoặc chọn ảnh mặt trước, mặt sau.
+3. So lại họ tên, số căn cước, địa chỉ.
+4. Bấm **Ghi vào thửa**.
+
+Web đọc mã QR trước, không có thì đọc chữ.
+
+**Quét GCN, Đọc GCN**
+
+1. Chụp hoặc chọn một hay nhiều trang.
+2. Xem phần thông tin đọc được. Web cảnh báo nếu số tờ hoặc số thửa trên giấy khác với thửa đang ghi.
+3. Sửa lại cho đúng rồi bấm **Ghi vào thửa**. Ô để trống thì dữ liệu cũ giữ nguyên.
+4. Sang giấy khác thì bấm **Đọc giấy khác**.
+
+Chữ in đọc được tốt. Chữ viết tay thường sai.
+
+**Đọc bảng toạ độ**
+
+1. Chọn ảnh bảng liệt kê toạ độ góc ranh (VN-2000, X là Bắc, Y là Đông).
+2. So từng số với ảnh. Dòng vàng là dòng máy chưa chắc.
+3. Bấm **Vẽ lên bản đồ** để xem ranh nằm trên thửa nào, hoặc **Tải CSV**.
+4. Bấm **Xoá ranh toạ độ** trên bản đồ để bỏ ranh vừa vẽ. Ranh này chỉ để xem, không lưu.
+
+### Quét giấy tờ bằng điện thoại
+
+1. Điện thoại dùng cùng mạng Wi-Fi, mở `<địa chỉ web>/quet` và đăng nhập.
+2. Nhập số tờ, số thửa.
+3. Chụp mặt trước, mặt sau. Đặt thẻ trên nền tối, đủ sáng, không loá.
+4. So lại thông tin rồi bấm **Ghi vào thửa**.
+
+Không đọc được thì chụp gần riêng mã QR, cho mã chiếm khoảng nửa khung hình.
+
+Muốn đọc sổ đỏ thì bấm thẻ **Sổ đỏ (GCN)** ở đầu trang.
+
+## 6. Biến động thửa
+
+### Tách thửa
+
+1. **Công cụ → Tách thửa**, bấm vào thửa cần tách.
+2. Bấm các điểm để vẽ đường cắt. Hai đầu đường cắt phải thò ra ngoài ranh.
+3. Đường cắt qua hết thửa thì hai mảnh tự hiện. Bấm vào mảnh muốn giữ số cũ.
+4. Bấm **Lưu**.
+
+Chọn thửa xong, bản đồ tự phóng to vào thửa đó.
+
+Ô **Bắt điểm** giúp bắt đúng đỉnh, trung điểm, giao điểm hoặc chân vuông góc. Mặc định là **Gần nhất**: điểm bấm bám vào nét gần nhất. Ô vuông vàng cho biết điểm sẽ bắt được.
+
+### Gộp thửa
+
+**Công cụ → Gộp thửa**, bấm các thửa chung cạnh. Từ 2 thửa trở lên thì ranh gộp tự hiện, bấm **Lưu**. Thửa gộp giữ số nhỏ nhất.
+
+### Lịch sử biến động
+
+**Công cụ → Lịch sử biến động**. Sau khi lưu, người tạo, Đội trưởng và Admin thấy ranh mới ở trạng thái Chờ duyệt. Người khác thấy sau khi được duyệt.
+
+- **Duyệt**: Đội trưởng, Admin.
+- **Huỷ**: trả về ranh cũ. Người tạo huỷ được khi còn chờ duyệt. Không huỷ được nếu thửa mới đã có dữ liệu hoặc có biến động sau liên quan.
+- **Xoá**: ẩn biến động đã huỷ khỏi danh sách.
+
+## 7. Duyệt (Đội trưởng, Admin)
+
+Đội trưởng vào là thấy Bảng duyệt. Admin mở bằng **Hệ thống → Bảng duyệt và tổng hợp**.
+
+- **Hàng chờ**: bấm thửa để xem trên bản đồ, rồi **Duyệt** hoặc chọn, nhập lý do và **Trả lại**. Xong một thửa thì tự sang thửa chờ kế tiếp.
+- **Biến động**: duyệt hoặc huỷ các lần tách, gộp thửa.
+- **Duyệt tất cả**: thửa vừa bị người khác sửa sẽ được chừa lại để xem.
+- Duyệt ngay trên bản đồ: bấm thửa đang chờ, dùng nút trong thẻ thông tin.
+- **Tổng hợp**: số thửa mỗi người kê khai, chờ, đã duyệt, bị trả lại, và hoạt động gần đây. Bấm **Xuất báo cáo (CSV)**.
+
+### Mở lại thửa đã duyệt
+
+Bấm vào thửa trên bản đồ, nhập lý do, bấm **Mở lại**. Thửa chuyển sang Trả lại, nhân viên sửa và lưu rồi duyệt lại. Lịch sử ghi người mở và lý do.
+
+### Xoá và khôi phục thửa
+
+Chọn thửa trong bảng, bấm **Xoá thửa**. Khôi phục ở **Công cụ → Thửa đã xoá**. Thửa đang có biến động phải huỷ biến động trước.
+
+## 8. Xuất dữ liệu
+
+| Cần gì | Vào đâu | Ai |
+|---|---|---|
+| File DGN có nhãn chủ và ranh tách, gộp đã duyệt | Bản đồ → Xuất bản đồ kê khai | Đội trưởng, Admin |
+| Báo cáo tổng hợp theo người | Bảng duyệt → Tổng hợp | Đội trưởng, Admin |
+| Lịch sử kê khai (toàn bộ, hoặc thửa bị nhiều người sửa) | Hệ thống → Xuất lịch sử kê khai | Tất cả |
+| Nhật ký hệ thống | Trang Admin → Nhật ký → Hệ thống | Admin |
+
+Xuất DGN: chọn level lưu nhãn (mặc định 60). File gốc không bị sửa. Mặc định đặt nhãn cho mọi thửa, kể cả thửa chưa duyệt. Xuất bản chính thức thì đánh dấu **Chỉ đặt nhãn cho thửa đã duyệt**. File CSV mở được bằng Excel.
+
+## 9. Trang Admin
+
+Admin vào trang quản trị trước. Bấm **Kê khai** trên thanh trên để làm việc với bản đồ.
+
+| Tab | Dùng để |
+|---|---|
+| Tổng quan | Số tài khoản theo vai trò, số thửa theo trạng thái của tờ đang mở |
+| Tài khoản | Tạo, đổi vai trò, khoá, mở khoá, đặt lại mật khẩu. Không tự khoá hoặc đổi vai trò của mình |
+| Tờ bản đồ | Mọi lần nạp: bản đang dùng, bản cũ, bản đã ẩn |
+| Nhật ký | Nhật ký kê khai của tờ đang mở, nhật ký hệ thống, lọc theo người, xuất CSV |
+
+Tên đăng nhập gồm 3 đến 64 ký tự: chữ thường, số, dấu chấm, gạch dưới. Mật khẩu theo đúng luật ở mục 2.
+
+## 10. Cài đặt (cho người quản trị máy chủ)
+
+Cần: Windows, .NET 10 SDK, SQL Server Express, Node.js. Lệnh chạy backend nằm trong `README.md` của gói mã nguồn, cách chạy HTTPS nằm trong `frontend/README.md`.
+
+- Tạo CSDL SQL Server, chuyển dữ liệu và sao lưu: xem `database/README.md`.
+- Lần đầu đặt `KKDK_ADMIN_USER`, `KKDK_ADMIN_PASS` để tạo tài khoản Admin.
+- Chạy thật thì dùng HTTPS, không dùng `npm run dev`.
+- Điện thoại không vào được thì kiểm tra cùng Wi-Fi và tường lửa Windows.
+- Sao lưu định kỳ cả hai: CSDL SQL Server và thư mục `KKDK_DATA` (file bản đồ, ảnh đại diện).
+
+## 11. Lỗi thường gặp
+
+| Thông báo hoặc hiện tượng | Cách xử lý |
+|---|---|
+| Thửa này vừa được người khác sửa | Web tự tải nội dung mới. Xem lại rồi lưu hoặc duyệt lần nữa |
+| Thửa đã được duyệt, không sửa nữa | Nhờ Đội trưởng hoặc Admin mở lại thửa |
+| Bị khoá đăng nhập | Đợi 15 phút hoặc nhờ Admin đặt lại mật khẩu |
+| Tách thửa không xem trước được | Kéo hai đầu đường cắt ra ngoài ranh |
+| Không đọc được căn cước | Chụp rõ, không loá, hoặc chụp gần mã QR |
+| Ảnh vệ tinh lệch | Kiểm tra kinh tuyến trục của tỉnh |
+| Nút Mở khoá bị mờ | Vai trò Đội trưởng không sửa trên bảng |
+
+## 12. Hướng cải thiện sau này
+
+### Nên làm trước
+
+| Việc | Lý do |
+|---|---|
+| Mở thử file DGN xuất ra bằng MicroStation | Chưa kiểm chứng trên MicroStation |
+| Thử với căn cước và sổ đỏ thật | Chưa đo được độ đọc đúng |
+| Chứng chỉ HTTPS thật, chạy như dịch vụ Windows | Hết cảnh báo trên điện thoại, tự chạy khi bật máy |
+| Tự sao lưu CSDL và file bản đồ hằng ngày | Hiện phải sao lưu tay |
+| Đưa mã nguồn vào git, viết kiểm thử tự động | Dễ xem thay đổi và quay lại bản cũ |
+
+### Nên có thêm
+
+| Việc | Lợi ích |
+|---|---|
+| Tìm chủ sử dụng, số định danh trên mọi tờ | Hiện chỉ lọc trong tờ đang mở |
+| Bảng tiến độ toàn xã, toàn tỉnh | Hiện chỉ có số liệu của tờ đang mở |
+| Thông báo cho nhân viên khi thửa bị trả lại | Hiện phải tự lọc theo cột Duyệt |
+| Xuất Excel, Word theo mẫu đơn đăng ký | Hiện Excel mới là bảng thửa, chưa theo mẫu đơn |
+| Chèn ảnh UAV | Nút đã có nhưng chưa dùng được |
+| Hiện lại tờ đã ẩn bằng một nút | Hiện phải nạp lại file |
+| Khoá API chính thức cho ảnh Google | Cách tải ảnh hiện tại có thể trái điều khoản của Google |

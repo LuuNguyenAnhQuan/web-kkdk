@@ -1,0 +1,269 @@
+﻿<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kê khai đăng ký đất đai</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div id="login" class="overlay hidden">
+  <form id="loginForm" class="card login">
+    <h1>Kê khai đăng ký đất đai</h1>
+    <label>Tên đăng nhập <input id="lUser" autocomplete="username" required></label>
+    <label>Mật khẩu <input id="lPass" type="password" autocomplete="current-password" required></label>
+    <button type="submit">Đăng nhập</button>
+    <p id="lErr" class="err" role="alert"></p>
+  </form>
+</div>
+
+<div id="app" class="hidden">
+  <header class="bar">
+    <h1 class="brand">KÊ KHAI ĐĂNG KÝ ĐẤT ĐAI</h1>
+    <div class="menu"><button type="button" aria-haspopup="true" aria-expanded="false">Hệ thống ▾</button><div class="drop hidden">
+      <button type="button" id="mUnit">Chọn đơn vị hành chính</button>
+      <button type="button" id="mLog" disabled>Xuất lịch sử kê khai</button>
+      <button type="button" id="btnAdmin" class="hidden">Quản lý tài khoản</button>
+      <button type="button" id="btnLogout">Đăng xuất</button>
+      <button type="button" id="mLogin">Đăng nhập</button>
+    </div></div>
+    <div class="menu"><button type="button" aria-haspopup="true" aria-expanded="false">Bản đồ ▾</button><div class="drop hidden">
+      <button type="button" id="btnLoad" class="hidden">Nạp tờ BĐĐC</button>
+      <button type="button" id="mMaps">Quản lý bản đồ</button>
+      <button type="button" id="mOverlay" disabled>Ốp bản đồ phụ</button>
+      <button type="button" id="mUav" disabled>Chèn ảnh UAV</button>
+      <button type="button" id="mExport" disabled>Xuất bản đồ kê khai</button>
+    </div></div>
+    <div class="menu"><button type="button" aria-haspopup="true" aria-expanded="false">Công cụ ▾</button><div class="drop hidden">
+      <button type="button" data-tool="pSplit">Tách thửa</button>
+      <button type="button" data-tool="pMerge">Gộp thửa</button>
+      <button type="button" id="mChanges">Lịch sử biến động</button><button type="button" data-tool="pSat">Ảnh vệ tinh</button>
+    </div></div>
+    <span class="grow"></span>
+    <span id="tacGia"><span>Chi nhánh miền Trung – Công ty TNHH MTV Trắc địa Bản đồ</span><span>Tác giả: Lưu Nguyễn Anh Quân · Trần Đức Linh</span></span>
+    <span id="who"></span>
+  </header>
+
+  <div class="status" id="status">Chưa nạp tờ. File được đọc trong trình duyệt; thuộc tính thửa đọc từ nhãn được lưu vào CSDL máy chủ.</div>
+
+  <div class="workspace">
+    <aside id="changes" class="changes hidden">
+      <div class="changes-head"><strong id="changesTitle">Lịch sử biến động</strong><button type="button" id="changesClear" class="hidden" title="Xoá mọi biến động đã huỷ khỏi bảng">Xoá tất cả</button><button type="button" id="changesClose" aria-label="Đóng bảng lịch sử biến động" title="Đóng">✕</button></div>
+      <div id="changeFilters" class="filters"></div>
+      <p id="changesInfo"></p>
+      <div id="changesList"></div>
+    </aside>
+    <div class="vsize hidden" id="sizeChanges" tabindex="0" role="separator" aria-orientation="vertical" aria-label="Đổi chiều rộng bảng lịch sử biến động"></div>
+    <section class="center">
+      <div id="mapWrap">
+        <canvas id="map"></canvas>
+        <div id="tip" class="hidden" role="status">
+          <button type="button" id="tipClose" aria-label="Đóng">✕</button>
+          <div id="tipBody"></div>
+          <button type="button" id="tipHistory">Xem lịch sử sửa</button>
+        </div>
+        <section class="tool hidden" id="pSplit"><h2>Tách thửa</h2><p id="splitInfo">Chọn thửa rồi vẽ đường cắt qua hai đầu ranh.</p><label>Bắt điểm <select id="snapMode"><option value="key">Đỉnh (Keypoint)</option><option value="near">Gần nhất (Nearest)</option><option value="mid">Trung điểm (Midpoint)</option><option value="inter">Giao điểm (Intersection)</option><option value="perp">Vuông góc (Perpendicular)</option><option value="off">Không bắt điểm</option></select></label><div class="row"><button id="splitUndo">Xoá điểm cuối</button><button id="splitPreview">Xem trước</button><button id="splitSave" disabled>Lưu</button><button data-close-tool>Huỷ</button></div></section>
+        <section class="tool hidden" id="pMerge"><h2>Gộp thửa</h2><p id="mergeInfo">Đang chọn: chưa có thửa</p><div class="row"><button id="mergePreview">Xem trước</button><button id="mergeSave" disabled>Lưu</button><button data-close-tool>Huỷ</button></div></section>
+        <section class="tool satellite-controls hidden" id="pSat">
+          <h2>Ảnh vệ tinh</h2>
+          <button id="satelliteToggle" type="button" disabled aria-pressed="false">Ảnh vệ tinh</button>
+          <label>Nguồn ảnh
+            <select id="satelliteSource">
+              <option value="google">Google (hiện tại)</option>
+              <option value="esri">Esri theo thời gian</option>
+            </select>
+          </label>
+          <div id="waybackControls" class="hidden">
+            <label>Mốc ảnh <output id="waybackDate" for="waybackTime"></output>
+              <input id="waybackTime" type="range" min="0" max="0" value="0" disabled>
+            </label>
+          </div>
+          <p id="satelliteCredit" class="muted"></p>
+          <label>Kinh tuyến trục (°) <input id="centralMeridian" type="number" min="100" max="112" step="any" placeholder="Ví dụ 107.75" disabled></label>
+          <label>Độ mờ ảnh <input id="satelliteOpacity" type="range" min="0" max="100" value="60" disabled></label>
+          <p id="satelliteStatus" class="muted" role="status"></p>
+          <button type="button" data-close-tool>Đóng</button>
+        </section>
+      </div>
+    </section>
+
+    <div class="vsize" id="sizeLayers" tabindex="0" role="separator" aria-orientation="vertical" aria-label="Đổi chiều rộng bảng phân lớp"></div>
+
+    <aside id="layers" class="layers">
+      <button id="foldLayers" type="button" class="fold"></button>
+      <h3>Lớp bản đồ</h3>
+      <section id="uavBox" class="hidden">
+        <div class="grp">Ảnh UAV</div>
+        <div id="uavList"></div>
+        <label>Độ rõ ảnh <input id="uavOpacity" type="range" min="10" max="100" value="100"></label>
+      </section>
+      <section id="overlayBox" class="hidden">
+        <details id="ovSection" open>
+          <summary class="grp">Bản đồ ốp</summary>
+          <div id="overlayFiles"></div>
+          <details id="ovLevelSection" open>
+            <summary class="grp">Lớp của bản đồ ốp</summary>
+            <div id="overlayLevels"></div>
+          </details>
+        </details>
+      </section>
+      <div id="layerList"></div>
+    </aside>
+  </div>
+
+  <div class="hsize" id="sizeAttr" tabindex="0" role="separator" aria-orientation="horizontal" aria-label="Đổi chiều cao bảng thuộc tính"></div>
+      <section class="attr">
+        <div class="attrbar">
+          <button id="foldAttr" type="button" class="fold"></button>
+          <strong>Dữ liệu thuộc tính</strong>
+          <input id="gridSearch" placeholder="Lọc theo số thửa, chủ, loại đất" size="28">
+          <button id="btnFilter" type="button" aria-pressed="false" title="Lọc theo từng cột">⏷ Lọc</button>
+          <button id="btnDelete" type="button" class="hidden" disabled title="Xoá thửa đang chọn">Xoá thửa</button>
+          <button id="btnClearFilter" type="button" class="hidden">Bỏ lọc</button>
+          <span id="gridCount" class="muted"></span>
+          <span class="grow"></span>
+          <datalist id="landList"></datalist>
+          <button id="btnEdit" type="button" disabled aria-pressed="false">Mở khoá</button>
+          <button id="btnSave" type="button" disabled>Lưu</button>
+        </div>
+        <div class="attrbody">
+          <div class="gridwrap">
+            <table id="grid">
+              <thead><tr><th>Tờ</th><th>Thửa</th><th>Chủ sử dụng</th><th>Số định danh</th><th>Số điện thoại</th><th>Loại đất</th><th>Diện tích (m²)</th><th>Địa chỉ</th><th>Cấp mới</th><th>Cấp đổi</th><th>Người kê khai</th><th>Nguồn</th></tr></thead>
+              <tbody id="gridBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+</div>
+
+<div id="overlayMenu" class="ctx hidden">
+  <button id="ovAllOn" type="button">Bật tất cả level bản đồ ốp</button>
+  <button id="ovAllOff" type="button">Tắt tất cả level bản đồ ốp</button>
+</div>
+
+<div id="layerMenu" class="ctx hidden">
+  <button id="lvAllOn" type="button">Bật tất cả level</button>
+  <button id="lvAllOff" type="button">Tắt tất cả level</button>
+</div>
+
+<div id="filterPop" class="hidden"></div>
+
+<dialog id="dUnit" class="card">
+  <h2>Chọn đơn vị hành chính</h2>
+  <div class="two"><label>Tỉnh / Thành phố <select id="unitProvince"></select></label><label>Xã / Phường <select id="unitCommune"></select></label></div>
+  <label>Tờ bản đồ <select id="unitSheet"></select></label>
+  <div class="row end"><button type="button" data-close>Huỷ</button><button type="button" id="unitOpen">Mở bản đồ</button></div>
+</dialog>
+
+<dialog id="dLog" class="card">
+  <h2>Xuất lịch sử kê khai</h2>
+  <label class="pick"><input type="radio" name="logMode" value="multi" checked> Log sửa kê khai nhiều lần</label>
+  <label class="pick"><input type="radio" name="logMode" value="all"> Toàn bộ log kê khai</label>
+  <p id="logError" class="err" role="alert"></p>
+  <div class="row end"><button type="button" data-close>Huỷ</button><button type="button" id="logExport">Tải CSV</button></div>
+</dialog>
+
+<dialog id="dHistory" class="card">
+  <h2 id="historyTitle">Lịch sử sửa</h2>
+  <table><thead><tr><th>Người sửa</th><th>Ngày sửa</th><th>Giờ sửa</th></tr></thead><tbody id="historyBody"></tbody></table>
+  <div class="row end"><button type="button" data-close>Đóng</button></div>
+</dialog>
+
+<dialog id="dMaps" class="card wide">
+  <h2>Quản lý bản đồ</h2>
+  <table><thead><tr><th>Tỉnh</th><th>Xã</th><th>Tờ</th><th>File DGN</th><th>Ngày nạp</th><th></th></tr></thead><tbody id="mapsBody"></tbody></table>
+  <p id="mapsError" class="err" role="alert"></p>
+  <div class="row end"><button type="button" data-close>Đóng</button></div>
+</dialog>
+
+<dialog id="dOverlay" class="card">
+  <h2>Ốp bản đồ phụ</h2>
+  <p class="muted">File DGN chỉ đọc trên máy, không lưu lên máy chủ. Bảng lớp của bản đồ ốp nằm ở cột phải.</p>
+  <input id="fileOverlay" type="file" accept=".dgn" multiple>
+  <div class="row end"><button type="button" data-close>Đóng</button></div>
+</dialog>
+
+<dialog id="dUav" class="card">
+  <h2>Chèn ảnh UAV</h2>
+  <p>Trang web chưa có máy chủ chính thức nên chưa thể sử dụng chức năng này.</p>
+  <!-- Khi có máy chủ: bỏ class hidden để bật lại -->
+  <div id="uavForm" class="hidden">
+  <p class="muted">GeoTIFF (.tif, .tiff) hệ VN2000, cùng kinh tuyến trục với tờ bản đồ. Ảnh chỉ đọc trên máy, không tải lên máy chủ. Chọn kèm .tfw, .ovr nếu có.</p>
+  <label>Chọn file <input id="fileUav" type="file" accept=".tif,.tiff,.tfw,.ovr,.ecw" multiple></label>
+  <label>Hoặc chọn cả thư mục ảnh <input id="dirUav" type="file" webkitdirectory></label>
+  <p class="muted">File ECW: trình duyệt không đọc được, đổi sang GeoTIFF bằng tools\ecw2tif.ps1 trước.</p>
+  <p id="uavStatus" class="err" role="status"></p>
+  </div>
+  <div class="row end"><button type="button" data-close>Đóng</button></div>
+</dialog>
+
+<dialog id="dExport" class="card">
+  <h2>Xuất bản đồ kê khai</h2>
+  <label>Level lưu nhãn chủ <select id="levelSel"></select></label>
+  <label class="pick"><input type="checkbox" id="exportWithLog" checked> Kèm toàn bộ log kê khai (CSV)</label>
+  <p>Bản xuất có ranh của các thửa tách/gộp đã duyệt và nhãn chủ mới ở level đã chọn. Nhãn cũ giữ nguyên.</p><div class="row end"><button type="button" data-close>Huỷ</button><button type="button" id="btnExportDgn">Xuất DGN</button></div>
+</dialog>
+
+<dialog id="dLogout" class="card">
+  <h2>Đăng xuất</h2>
+  <p id="logoutText"></p>
+  <div class="row end"><button type="button" data-close>Huỷ</button><button type="button" id="logoutOk">Đăng xuất</button></div>
+</dialog>
+
+<dialog id="dLogin" class="card">
+  <form id="switchForm">
+    <h2>Đăng nhập tài khoản khác</h2>
+    <label>Tên đăng nhập <input id="sUser" autocomplete="username" required></label>
+    <label>Mật khẩu <input id="sPass" type="password" autocomplete="current-password" required></label>
+    <p id="sErr" class="err" role="alert"></p>
+    <div class="row end"><button type="button" data-close>Huỷ</button><button type="submit">Đăng nhập</button></div>
+  </form>
+</dialog>
+
+<dialog id="pickDlg" class="card">
+  <h2>Chọn bản đồ</h2>
+  <div id="folderRow" class="row"><span class="grow">Thư mục bản đồ: <b id="folderName">chưa chọn</b></span><button id="btnFolder" type="button">Chọn thư mục</button></div>
+  <p id="folderHint" class="muted">Chọn thư mục một lần; sau đó chỉ cần chọn DGN, GTP cùng tên nằm cạnh được tự lấy.</p>
+  <div class="row"><span class="grow">DGN: <b id="dgnName">chưa chọn</b></span><button id="btnPickDgn" type="button">Chọn DGN</button></div>
+  <div class="row"><span class="grow">GTP: <b id="gtpName">—</b></span><button id="btnPickGtp" type="button">Chọn GTP</button></div>
+  <input id="fileSheet" type="file" accept=".dgn,.gtp" multiple hidden>
+  <input id="fileGtp" type="file" accept=".gtp" hidden>
+  <p id="pickError" class="err" role="alert"></p>
+  <div class="row"><button id="btnPickOk" type="button" disabled>Tiếp tục</button><button id="btnPickCancel" type="button">Huỷ</button></div>
+</dialog>
+
+<dialog id="loadDlg" class="card">
+  <form method="dialog">
+    <h2>Nạp tờ BĐĐC</h2>
+    <label>Level nhãn quy chủ <select id="labelLevel"></select></label>
+    <label>Mã xã <input id="maXa" pattern="[0-9A-Za-z]{1,20}" required></label>
+    <label>Tên xã, phường <input id="tenXa" maxlength="100" required></label>
+    <label>Tỉnh, thành phố <input id="tinh" maxlength="100" required></label>
+    <p id="loadWarn" class="err"></p>
+    <div class="row"><button value="ok">Nạp</button><button value="cancel" formnovalidate>Huỷ</button></div>
+  </form>
+</dialog>
+
+<div id="admin" class="overlay hidden">
+  <div class="card admin">
+    <div class="row"><h2>Tài khoản</h2><span class="grow"></span><button id="btnAdminClose">Đóng</button></div>
+    <table id="userTable"><thead><tr><th>Tên đăng nhập</th><th>Họ tên</th><th>Vai trò</th><th>Hoạt động</th><th>Đăng nhập cuối</th><th></th></tr></thead><tbody></tbody></table>
+    <h3>Tạo tài khoản</h3>
+    <form id="newUser" class="grid">
+      <input name="username" placeholder="Tên đăng nhập" required pattern="[A-Za-z0-9_.]{3,64}">
+      <input name="display_name" placeholder="Họ tên" required maxlength="100">
+      <select name="role"></select>
+      <input name="password" type="password" placeholder="Mật khẩu (ít nhất 10 ký tự)" required minlength="10">
+      <button type="submit">Tạo</button>
+    </form>
+    <p id="aMsg" class="err" role="status"></p>
+  </div>
+</div>
+
+<script src="/vendor/sql-wasm.js"></script>
+<script type="module" src="/app.js"></script>
+<div id="snapMark" class="hidden" aria-hidden="true"></div>
+</body>
+</html>
+

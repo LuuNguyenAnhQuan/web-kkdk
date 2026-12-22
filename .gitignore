@@ -1,0 +1,38 @@
+# Chỉ đưa lên kho: worksite (giao diện), web-kkdk (máy chủ, CSDL) và tài liệu kế hoạch.
+/*
+!/.gitignore
+!/worksite/
+!/web-kkdk/
+!/export/
+/export/*
+!/export/KE_HOACH_VE_TREN_WEB.md
+!/export/KIEN_THUC_V8I.md
+
+# Thư viện và file sinh ra khi build
+node_modules/
+.next/
+bin/
+obj/
+*.tsbuildinfo
+
+# Dữ liệu thật: bản đồ, chủ sử dụng đất, CSDL
+/web-kkdk/data/
+*.dgn
+*.gtp
+*.bak
+*.mdf
+*.ldf
+*.db
+*.sqlite
+*.zip
+
+# Mật khẩu, khoá, chứng chỉ
+/web-kkdk/.vscode/launch.json
+/web-kkdk/HUONG_DAN_DEBUG.md
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+*.crt
+*.log
