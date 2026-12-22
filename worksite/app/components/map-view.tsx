@@ -9,7 +9,8 @@ import { inRing, type Overlay, type SheetGeo } from "../lib/sheet-geo";
 import { ortho, type Sketch, type SketchKind } from "../lib/sketch";
 import { drawCoord, drawSketch, drawSnap } from "../lib/sketch-draw";
 import { createSnapIndex, findSnap, type Snap } from "../lib/snap";
-import { drawMarks, type Mark } from "../lib/survey-draw";
+import type { Drawing } from "../lib/drawing";
+import { drawDrawings, drawMarks, type Mark } from "../lib/survey-draw";
 import type { MapOptions } from "./layers-panel";
 
 const SNAP_PX = 12; // bán kính bắt điểm, như web-kkdk
@@ -24,6 +25,8 @@ type Props = {
   hiddenLevels: Set<number>;
   overlays: Overlay[]; // bản đồ phụ ốp lên để đối chiếu
   marks: Mark[]; // điểm mia đang bật
+  drawings: Drawing[]; // nét đã lưu cần vẽ thêm
+  viewedDrawing: number | null; // nét đang xem trong danh sách
   look?: Point[] | null; // đưa khung nhìn tới vùng chứa các điểm này
   options: MapOptions;
   landIndex: Record<string, number>; // mã loại đất -> số màu trong bảng hiện trạng
@@ -152,16 +155,18 @@ export function MapView(props: Props) {
 
   function drawMarkLayer() {
     const canvas = markRef.current!, ctx = canvas.getContext("2d")!, dpr = window.devicePixelRatio || 1;
-    const { geo: g, marks } = latest.current;
+    const { geo: g, marks, drawings, viewedDrawing } = latest.current;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    if (!g || !marks.length) return;
+    if (!g || !(marks.length || drawings.length)) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    drawMarks(ctx, marks, canvas.width / dpr, canvas.height / dpr, (p) => toScreen(g.drawing.doc, view.current, ...p));
+    const screen = (p: Point) => toScreen(g.drawing.doc, view.current, ...p);
+    drawDrawings(ctx, drawings, viewedDrawing, screen);
+    drawMarks(ctx, marks, canvas.width / dpr, canvas.height / dpr, screen);
   }
   const markLayer = useRef(drawMarkLayer);
   markLayer.current = drawMarkLayer;
-  useEffect(() => markLayer.current(), [props.marks]);
+  useEffect(() => markLayer.current(), [props.marks, props.drawings, props.viewedDrawing]);
 
   useEffect(() => { needFit.current = true; anchor.current = null; }, [geo]);
   useEffect(() => setTileError(false), [satellite?.meridian, geo]);
@@ -227,6 +232,7 @@ export function MapView(props: Props) {
   const lineIndex = useRef<{ of: unknown; near: ReturnType<typeof createSnapIndex> } | null>(null);
   const ringIndex = useRef<{ of: unknown; near: ReturnType<typeof createSnapIndex> } | null>(null);
   const markIndex = useRef<{ of: unknown; near: ReturnType<typeof createSnapIndex> } | null>(null);
+  const drawingIndex = useRef<{ of: unknown; near: ReturnType<typeof createSnapIndex> } | null>(null);
   function snapAt(cursor: Point): Snap | null {
     const p = latest.current;
     if (!p.snapMode || p.snapMode === "off" || !p.geo) return null;
@@ -237,7 +243,8 @@ export function MapView(props: Props) {
     if (markIndex.current?.of !== p.marks) markIndex.current = { of: p.marks, near: createSnapIndex(p.marks.map((m) => ({ pts: [m.pt], closed: true }))) };
     const mia = findSnap(cursor, markIndex.current.near(cursor, tol), "key", tol, null);
     if (mia) return { ...mia, type: "mia" };
-    const segments = [...ringIndex.current.near(cursor, tol), ...lineIndex.current.near(cursor, tol, p.hiddenLevels)];
+    if (drawingIndex.current?.of !== p.drawings) drawingIndex.current = { of: p.drawings, near: createSnapIndex(p.drawings.map((d) => ({ pts: d.pts, closed: d.kind === "thua" }))) };
+    const segments = [...ringIndex.current.near(cursor, tol), ...drawingIndex.current.near(cursor, tol), ...lineIndex.current.near(cursor, tol, p.hiddenLevels)];
     const mine = p.sketch && !p.sketch.done ? p.sketch.points : [];
     for (const pt of mine.slice(0, -1)) segments.push([pt, pt]); // bắt lại được điểm vừa vẽ, ví dụ để khép vùng
     return findSnap(cursor, segments, p.snapMode, tol, mine.at(-1) ?? null);

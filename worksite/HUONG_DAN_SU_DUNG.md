@@ -29,8 +29,10 @@ Quy trình chung:
 | Kê khai chờ duyệt hoặc bị trả lại | Thấy giá trị mới | Thấy giá trị cũ (bản đã công bố), trạng thái vẫn đổi |
 | Kê khai đã duyệt | Thấy | Thấy |
 | Tách, gộp chờ duyệt | Người tạo, Đội trưởng, Admin thấy | Thấy ranh cũ |
+| Thửa mới, nét vẽ chờ duyệt | Người vẽ, Đội trưởng, Admin thấy | Không thấy |
+| Điểm mia | Thấy | Thấy, bật khi cần |
 
-Màn hình tự tải lại dữ liệu 15 giây một lần. Đang sửa dở hoặc đang tách, gộp thì chờ lưu xong mới tải.
+Màn hình tự tải lại dữ liệu 15 giây một lần. Đang sửa dở hoặc đang tách, gộp, vẽ thì chờ lưu xong mới tải.
 
 ### Hòm thư
 
@@ -45,6 +47,7 @@ Nút **Hòm thư** trên thanh trên cùng. Khi có người sửa, tách hoặc
 | Sửa trực tiếp trên bảng thuộc tính | ✓ | | ✓ |
 | Ghi thông tin từ căn cước, sổ đỏ | ✓ | ✓ | ✓ |
 | Tách, gộp thửa | ✓ | ✓ | ✓ |
+| Nạp điểm mia, vẽ thửa mới, nét vẽ | ✓ | ✓ | ✓ |
 | Duyệt, trả lại (kể cả việc mình làm) | | ✓ | ✓ |
 | Mở lại thửa đã duyệt | | ✓ | ✓ |
 | Xoá, khôi phục thửa | | ✓ | ✓ |
@@ -75,7 +78,7 @@ Nút **Hòm thư** trên thanh trên cùng. Khi có người sửa, tách hoặc
 
 Trên bản đồ: kéo để di chuyển, cuộn chuột để phóng to thu nhỏ, bấm **Thu về vừa khung** để xem cả tờ. Bấm vào một thửa để xem thẻ thông tin và lịch sử sửa.
 
-Góc trên bên phải bản đồ có nút nhanh: **Tách**, **Gộp**, **Đo**, **Vệ tinh**, **Loại đất**. Góc dưới bên trái hiện toạ độ VN-2000 của con trỏ: Bắc (X), Đông (Y).
+Góc trên bên phải bản đồ có nút nhanh: **Tách**, **Gộp**, **Vẽ**, **Đo**, **Vệ tinh**, **Loại đất**. Góc dưới bên trái hiện toạ độ VN-2000 của con trỏ: Bắc (X), Đông (Y).
 
 ### Phím tắt
 
@@ -86,10 +89,11 @@ Góc trên bên phải bản đồ có nút nhanh: **Tách**, **Gộp**, **Đo**
 | Enter trong ô tìm | Tới thửa tìm thấy |
 | Enter, Shift+Enter trong bảng | Xuống dòng dưới, lên dòng trên cùng cột |
 | M | Mở hoặc đóng công cụ đo |
-| Ctrl+Z, Ctrl+Y khi đo, tách thửa | Hoàn tác, làm lại từng điểm |
-| Backspace khi đo, tách thửa | Như Ctrl+Z |
-| Giữ Shift khi đo, tách thửa | Đi thẳng hoặc vuông góc với cạnh trước |
-| Enter hoặc chuột phải khi đo | Kết thúc phép đo |
+| V | Mở hoặc đóng công cụ vẽ |
+| Ctrl+Z, Ctrl+Y khi đo, vẽ, tách thửa | Hoàn tác, làm lại từng điểm |
+| Backspace khi đo, vẽ, tách thửa | Như Ctrl+Z |
+| Giữ Shift khi đo, vẽ, tách thửa | Đi thẳng hoặc vuông góc với cạnh trước |
+| Enter hoặc chuột phải khi đo, vẽ | Kết thúc phép đo, khép nét |
 | Enter khi tách, gộp | Lưu |
 
 ## 4. Chức năng bản đồ
@@ -129,9 +133,23 @@ Kiểu nét, cell và chữ vẽ theo đúng file DGN. Chữ giữ kích thướ
 
 Mỗi dòng gồm tên điểm, X, Y, độ cao, mã, ví dụ `1,1738471.584,552728.470,35.403,r`. Dòng không có toạ độ đúng (ví dụ 0,0,0) bị bỏ qua và báo số lượng. Excel không có cột tên điểm thì web đánh số từ 1.
 
-Điểm hiện chấm vàng kèm tên. Chỗ dày thì tên chồng nhau được ẩn bớt, phóng to để hiện đủ. Khi đo hoặc tách thửa, con trỏ bắt vào điểm mia trước.
+Điểm hiện chấm vàng kèm tên. Chỗ dày thì tên chồng nhau được ẩn bớt, phóng to để hiện đủ. Khi đo, vẽ hoặc tách thửa, con trỏ bắt vào điểm mia trước.
 
-Mục **Điểm mia** ở đầu bảng lớp để bật tắt, gỡ từng file, hoặc bấm **Tới** để đưa bản đồ tới các điểm. File chỉ đọc trên máy bạn. Tải lại trang thì phải nạp lại.
+Mục **Điểm mia** ở đầu bảng lớp để bật tắt, gỡ từng file, hoặc bấm **Tới** để đưa bản đồ tới các điểm. File lưu trên máy chủ theo tờ, lần sau mở lại vẫn còn. File bạn nạp thì tự bật, file người khác nạp thì tắt sẵn. Người nạp, Đội trưởng và Admin gỡ được file.
+
+### Vẽ từ điểm mia
+
+Bấm **Vẽ** ở góc trên bên phải bản đồ, hoặc phím **V**.
+
+1. Chọn **Thửa mới** (vùng khép kín) hoặc **Nét vẽ** (đường).
+2. Nối điểm bằng một trong hai cách, dùng xen kẽ được:
+   - Bấm lần lượt các điểm trên bản đồ. Con trỏ tự bắt vào điểm mia, đỉnh và ranh.
+   - Gõ tên điểm, ví dụ `1-2-3-7-1`, rồi bấm **Nối**. Nhiều file trùng tên điểm thì web chọn điểm gần nhất và báo để bạn kiểm tra.
+3. Khép nét bằng Enter, chuột phải hoặc bấm lại điểm đầu.
+4. Nhập số thửa, loại đất, ghi chú nếu cần. Để trống số thửa thì web tự cấp số tiếp theo.
+5. Bấm **Lưu** hoặc Ctrl+S. Nét chờ duyệt vẽ nét đứt, duyệt rồi thành nét liền.
+
+Thửa mới đè lên thửa có sẵn thì bảng hiện chữ đỏ và hỏi lại khi lưu. Ranh tự cắt nhau thì không lưu được. Sau khi duyệt, thửa mới vào bảng thuộc tính và kê khai như thửa khác. Vẽ sai thì huỷ ở **Lịch sử biến động** rồi vẽ lại, web chưa sửa được nét đã lưu.
 
 ### Ốp bản đồ phụ
 
@@ -245,7 +263,7 @@ Chọn thửa xong, bản đồ tự phóng to vào thửa đó.
 
 ### Lịch sử biến động
 
-**Công cụ → Lịch sử biến động**. Sau khi lưu, người tạo, Đội trưởng và Admin thấy ranh mới ở trạng thái Chờ duyệt. Người khác thấy sau khi được duyệt.
+**Công cụ → Lịch sử biến động** gồm tách, gộp, thửa mới và nét vẽ. Sau khi lưu, người tạo, Đội trưởng và Admin thấy ranh mới ở trạng thái Chờ duyệt. Người khác thấy sau khi được duyệt.
 
 - **Duyệt**: Đội trưởng, Admin.
 - **Huỷ**: trả về ranh cũ. Người tạo huỷ được khi còn chờ duyệt. Không huỷ được nếu thửa mới đã có dữ liệu hoặc có biến động sau liên quan.
@@ -256,7 +274,7 @@ Chọn thửa xong, bản đồ tự phóng to vào thửa đó.
 Đội trưởng vào là thấy Bảng duyệt. Admin mở bằng **Hệ thống → Bảng duyệt và tổng hợp**.
 
 - **Hàng chờ**: bấm thửa để xem trên bản đồ, rồi **Duyệt** hoặc chọn, nhập lý do và **Trả lại**. Xong một thửa thì tự sang thửa chờ kế tiếp.
-- **Biến động**: duyệt hoặc huỷ các lần tách, gộp thửa.
+- **Biến động**: duyệt hoặc huỷ các lần tách, gộp, thửa mới và nét vẽ. Thửa mới đè lên thửa khác có dòng đỏ ghi rõ số thửa.
 - **Duyệt tất cả**: thửa vừa bị người khác sửa sẽ được chừa lại để xem.
 - Duyệt ngay trên bản đồ: bấm thửa đang chờ, dùng nút trong thẻ thông tin.
 - **Tổng hợp**: số thửa mỗi người kê khai, chờ, đã duyệt, bị trả lại, và hoạt động gần đây. Bấm **Xuất báo cáo (CSV)**.
@@ -273,12 +291,12 @@ Chọn thửa trong bảng, bấm **Xoá thửa**. Khôi phục ở **Công cụ
 
 | Cần gì | Vào đâu | Ai |
 |---|---|---|
-| File DGN có nhãn chủ và ranh tách, gộp đã duyệt | Bản đồ → Xuất bản đồ kê khai | Đội trưởng, Admin |
+| File DGN có nhãn chủ, ranh thửa mới và ranh tách, gộp đã duyệt | Bản đồ → Xuất bản đồ kê khai | Đội trưởng, Admin |
 | Báo cáo tổng hợp theo người | Bảng duyệt → Tổng hợp | Đội trưởng, Admin |
 | Lịch sử kê khai (toàn bộ, hoặc thửa bị nhiều người sửa) | Hệ thống → Xuất lịch sử kê khai | Tất cả |
 | Nhật ký hệ thống | Trang Admin → Nhật ký → Hệ thống | Admin |
 
-Xuất DGN: chọn level lưu nhãn (mặc định 60). File gốc không bị sửa. Mặc định đặt nhãn cho mọi thửa, kể cả thửa chưa duyệt. Xuất bản chính thức thì đánh dấu **Chỉ đặt nhãn cho thửa đã duyệt**. File CSV mở được bằng Excel.
+Xuất DGN: chọn level lưu nhãn (mặc định 60). File gốc không bị sửa. Nét vẽ (đường) chưa ghi ra DGN. Mặc định đặt nhãn cho mọi thửa, kể cả thửa chưa duyệt. Xuất bản chính thức thì đánh dấu **Chỉ đặt nhãn cho thửa đã duyệt**. File CSV mở được bằng Excel.
 
 ## 9. Trang Admin
 

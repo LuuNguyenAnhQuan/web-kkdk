@@ -1,9 +1,11 @@
 ﻿"use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Change, LogEntry, Parcel, RegType, SheetInfo, Status } from "../data/sample";
+import type { Change, LogEntry, Parcel, Point, RegType, SheetInfo, Status } from "../data/sample";
 import { api, errorText, sheetKey } from "./api";
+import { toMeters, toUor, type Drawing, type DrawKind, type NewDrawing } from "./drawing";
 import { areaM2, loadSheetGeo, type Ring, type SheetGeo } from "./sheet-geo";
+import type { SurveyFile, SurveyPoint } from "./survey";
 
 // Các trường người nhập sửa được trên bảng thuộc tính.
 export type ParcelEdit = Partial<Pick<Parcel, "owner" | "ownerId" | "phone" | "landUse" | "address" | "regType">>;
@@ -20,6 +22,12 @@ type ChangeRow = {
   created_user: string; reviewed_user: string | null; data: { before: Shape[]; after: Shape[] };
 };
 type MapRow = { sheet: string; ma_xa: string; ten_xa: string; tinh: string; label_level: number; dgn_name: string; gtp_name: string; uploaded_at: number; uploaded_by: string };
+type DrawingRow = {
+  id: number; kind: DrawKind; status: Change["status"]; parcel_no: string; land_use: string; note: string; area: number | null; points: Point[];
+  created_user: string; created_at: number; reviewed_user: string | null; reviewed_at: number | null;
+};
+type SurveyRow = { id: number; name: string; point_count: number; created_user: string };
+export type StoredSurvey = { id: number; name: string; count: number; createdBy: string }; // file điểm mia trên máy chủ
 type LogRow = { no: string; user: string; at: number; code: LogEntry["action"]; note: string };
 type ImportResult = { added: number; updated: number; keptManual: unknown[]; duplicates: unknown[]; missing: unknown[]; errors: unknown[] };
 
@@ -33,9 +41,16 @@ const toChange = (r: ChangeRow): Change => ({
   reviewedBy: r.reviewed_user ?? undefined, reviewedAt: r.reviewed_at ? iso(r.reviewed_at) : undefined,
 });
 
-// Thuộc tính lấy từ máy chủ. Ranh lấy từ bản đồ DGN, rồi theo các biến động chưa huỷ (theo thứ tự).
-function toParcels(rows: ParcelRow[], changes: ChangeRow[], geo: SheetGeo | null): Parcel[] {
+const toDrawing = (r: DrawingRow, geo: SheetGeo): Drawing => ({
+  id: r.id, kind: r.kind, status: r.status, no: r.kind === "thua" ? Number(r.parcel_no) : null, landUse: r.land_use, note: r.note, area: r.area ?? 0,
+  pts: r.points.map((p) => toUor(geo, p)), createdBy: r.created_user, createdAt: iso(r.created_at),
+  reviewedBy: r.reviewed_user ?? undefined, reviewedAt: r.reviewed_at ? iso(r.reviewed_at) : undefined,
+});
+
+// Thuộc tính lấy từ máy chủ. Ranh lấy từ bản đồ DGN, thửa mới đã duyệt, rồi theo các biến động chưa huỷ (theo thứ tự).
+function toParcels(rows: ParcelRow[], changes: ChangeRow[], drawings: Drawing[], geo: SheetGeo | null): Parcel[] {
   const rings = new Map(geo?.rings);
+  for (const d of drawings) if (d.no !== null && d.status === "duyet") rings.set(String(d.no), d.pts);
   for (const c of [...changes].sort((a, b) => a.id - b.id)) {
     if (c.status !== "huy") for (const s of c.data.after) rings.set(s.no, s.ring);
   }
@@ -69,6 +84,8 @@ export function useWorkData(username: string | null) {
   const [parcels, setParcels] = useState<Parcel[]>([]);
   const [log, setLog] = useState<LogEntry[]>([]);
   const [changes, setChanges] = useState<Change[]>([]);
+  const [drawings, setDrawings] = useState<Drawing[]>([]);
+  const [surveys, setSurveys] = useState<StoredSurvey[]>([]);
   const [sheets, setSheets] = useState<SheetInfo[]>([]);
   const [key, setKey] = useState<string | null>(null);
   const [geo, setGeo] = useState<SheetGeo | null>(null);
@@ -85,13 +102,18 @@ export function useWorkData(username: string | null) {
 
   // Tải thuộc tính, biến động, nhật ký của một tờ.
   const load = useCallback(async (k: string, g: SheetGeo | null) => {
-    const [p, c, l] = await Promise.all([
+    const [p, c, l, d, s] = await Promise.all([
       api<{ parcels: ParcelRow[] }>("GET", `/api/parcels?sheet=${encodeURIComponent(k)}`),
       api<{ changes: ChangeRow[] }>("GET", `/api/changes?all=1&sheet=${encodeURIComponent(k)}`),
       api<{ log: LogRow[] }>("GET", `/api/sheets/${encodeURIComponent(k)}/log`),
+      api<{ drawings: DrawingRow[] }>("GET", `/api/drawings?sheet=${encodeURIComponent(k)}`),
+      api<{ surveys: SurveyRow[] }>("GET", `/api/surveys?sheet=${encodeURIComponent(k)}`),
       refreshMaps(),
     ]);
-    setParcels(toParcels(p.parcels, c.changes, g));
+    const drawn = g ? d.drawings.map((r) => toDrawing(r, g)) : [];
+    setParcels(toParcels(p.parcels, c.changes, drawn, g));
+    setDrawings(drawn);
+    setSurveys(s.surveys.map((x) => ({ id: x.id, name: x.name, count: x.point_count, createdBy: x.created_user })));
     setChanges(c.changes.map(toChange));
     setLog(l.log.map((x): LogEntry => ({ at: iso(x.at), by: x.user, no: Number(x.no), action: x.code, note: x.note || undefined })));
   }, [refreshMaps]);
@@ -196,11 +218,13 @@ export function useWorkData(username: string | null) {
     await api("DELETE", `/api/maps/${encodeURIComponent(k)}`);
     if (keyRef.current === k) {
       keyRef.current = null; geoRef.current = null;
-      setKey(null); setGeo(null); setParcels([]); setLog([]); setChanges([]);
+      setKey(null); setGeo(null); setParcels([]); setLog([]); setChanges([]); setDrawings([]); setSurveys([]);
       localStorage.removeItem(LAST_SHEET);
     }
     await refreshMaps();
   }
+
+  const maxNo = () => Math.max(0, ...parcels.map((p) => p.no), ...changes.flatMap((c) => c.after), ...(geo?.baseNos ?? []).map(Number));
 
   // Tách (rings: mảnh giữ số cũ, mảnh mới) hoặc gộp (rings: một vòng sau gộp). Ranh do công cụ vẽ trên bản đồ tính.
   function addChange(kind: "tach" | "gop", nos: number[], rings: Ring[]) {
@@ -213,7 +237,7 @@ export function useWorkData(username: string | null) {
       before: picked.map((p) => ({ no: String(p.no), ring: p.ring, area: p.area, landUse: p.landUse })),
       rings: rings.map((ring) => ({ ring, area: areaM2(ring, geo.upm) })),
       parents: [...parents],
-      maxNo: Math.max(0, ...parcels.map((p) => p.no), ...changes.flatMap((c) => c.after), ...geo.baseNos.map(Number)),
+      maxNo: maxNo(),
       landUse: picked[0].landUse,
       onMap: geo.baseNos,
     }));
@@ -226,7 +250,25 @@ export function useWorkData(username: string | null) {
   const hideChanges = (id?: number) =>
     send((k) => api("DELETE", id === undefined ? `/api/changes?sheet=${encodeURIComponent(k)}` : `/api/changes/${id}`));
 
+  // Nét nối từ điểm mia: thửa mới hoặc đường. Máy chủ tự tính diện tích và cấp số thửa.
+  function addDrawing(d: NewDrawing, pts: Point[]) {
+    if (!geo) return Promise.reject(new Error("Chưa mở tờ bản đồ nào."));
+    if (d.no && geo.baseNos.some((no) => Number(no) === Number(d.no))) return Promise.reject(new Error(`Số thửa ${d.no} đã có trên bản đồ. Nhập số khác hoặc để trống.`));
+    return send((k) => api<{ id: number; parcel_no: string; area: number | null }>("POST", `/api/drawings/${encodeURIComponent(k)}`, {
+      kind: d.kind, points: pts.map((p) => toMeters(geo, p)), parcel_no: d.no, land_use: d.landUse, note: d.note, max_no: maxNo(),
+    }));
+  }
+  const reviewDrawing = (id: number, decision: "duyet" | "huy") =>
+    send(() => api("POST", `/api/drawings/id/${id}/${decision === "duyet" ? "approve" : "cancel"}`));
+  const hideDrawing = (id: number) => send(() => api("DELETE", `/api/drawings/id/${id}`));
+
+  // File điểm mia lưu theo tờ. Danh sách không kèm điểm, bật file nào mới tải điểm của file đó.
+  const addSurvey = (f: SurveyFile) => send((k) => api<{ id: number }>("POST", `/api/surveys/${encodeURIComponent(k)}`, { name: f.name, points: f.points }));
+  const readSurveyPoints = useCallback(async (id: number) => (await api<{ points: SurveyPoint[] }>("GET", `/api/surveys/id/${id}`)).points, []);
+  const removeSurvey = (id: number) => send(() => api("DELETE", `/api/surveys/id/${id}`));
+
   return {
+    drawings, surveys, addDrawing, reviewDrawing, hideDrawing, addSurvey, readSurveyPoints, removeSurvey,
     parcels, log, changes, sheets, key, geo, sheetNo: geo?.sheetNo ?? "", ready, error,
     reload, openSheet, uploadSheet, saveEdits, review, approveAll, removeParcel, restoreParcel, deleteMap, addChange, reviewChange, hideChanges,
   };

@@ -16,7 +16,8 @@ IF DB_ID(@Nguon) IS NULL OR DB_ID(@Nguon) = DB_ID() THROW 50001, N'CSDL nguồn 
 -- Thứ tự theo khoá ngoại: bảng được tham chiếu chép trước.
 DECLARE @bang TABLE (thu int PRIMARY KEY, ten sysname);
 INSERT @bang VALUES (1, N'users'), (2, N'settings'), (3, N'gtp_sheets'), (4, N'gtp_thua'), (5, N'parcels'),
-                    (6, N'parcel_history'), (7, N'parcel_changes'), (8, N'map_files'), (9, N'audit');
+                    (6, N'parcel_history'), (7, N'parcel_changes'), (8, N'map_files'), (9, N'audit'),
+                    (10, N'survey_points'), (11, N'map_drawings');
 
 IF EXISTS (SELECT 1 FROM sys.partitions p JOIN @bang b ON p.object_id = OBJECT_ID(N'dbo.' + b.ten)
            WHERE p.index_id IN (0, 1) AND p.rows > 0)

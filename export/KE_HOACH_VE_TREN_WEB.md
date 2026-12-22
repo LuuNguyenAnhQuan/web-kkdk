@@ -41,17 +41,17 @@ Chưa đụng CSDL, rủi ro thấp nhất.
 
 ### Giai đoạn 2. Nối điểm và lưu nét vẽ (khối lượng lớn)
 
-1. Đã làm ngày 22/12/2026: nạp file điểm mia (CSV, TXT, Excel .xlsx), hiện điểm kèm tên trên bản đồ. Chưa lưu lên máy chủ.
-2. Nối điểm bằng cách bấm, hoặc gõ dãy số hiệu như `1-2-3-7-1`.
-3. Vẽ đường, vùng khép kín, điểm, chữ ghi chú. Chọn level, màu, kiểu nét.
+1. Đã làm ngày 22/12/2026: nạp file điểm mia (CSV, TXT, Excel .xlsx), hiện điểm kèm tên trên bản đồ, lưu trên máy chủ theo tờ.
+2. Đã làm ngày 22/12/2026: nối điểm bằng cách bấm, hoặc gõ dãy số hiệu như `1-2-3-7-1`.
+3. Đã làm đường và vùng khép kín. Còn điểm, chữ ghi chú, chọn level, màu, kiểu nét.
 4. Ô nhập kiểu AccuDraw: gõ toạ độ, hoặc chiều dài kèm góc. Khoá được từng giá trị. Chọn được góc kiểu V8i hoặc phương vị.
 5. Sửa nét đã vẽ: kéo đỉnh, thêm đỉnh, xoá đỉnh, di chuyển, sao chép, song song, cắt và kéo dài.
-6. Lưu nháp lên máy chủ. Nháp chỉ người vẽ thấy, gửi duyệt thì Đội trưởng và Admin mới thấy.
+6. Đã làm: lưu lên máy chủ và chờ duyệt. Chưa có bước nháp riêng, lưu là gửi duyệt luôn.
 
 ### Giai đoạn 3. Sửa ranh thửa (khối lượng lớn, cần kiểm kỹ nhất)
 
 1. **Nắn ranh:** kéo đỉnh chung thì các thửa kề đổi theo cùng lúc, không hở, không chồng.
-2. **Tạo thửa mới** từ vùng vừa vẽ hoặc từ bảng toạ độ đã đọc.
+2. **Tạo thửa mới** từ vùng vừa vẽ (đã làm ngày 22/12/2026) hoặc từ bảng toạ độ đã đọc (chưa làm).
 3. **Tách nhiều mảnh** trong một lần. Tách theo diện tích cho trước, ví dụ cắt đúng 100 m².
 4. Kiểm lỗi trước khi lưu: ranh hở, ranh tự cắt, chồng lấn, mảnh quá nhỏ.
 5. Hiện bảng so diện tích trước và sau của từng thửa để Đội trưởng duyệt.

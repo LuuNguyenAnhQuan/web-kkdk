@@ -1,6 +1,6 @@
 // Đọc file điểm mia đi đo về: CSV, TXT của máy đo và gCadas, hoặc Excel (.xlsx). Không dính tới giao diện.
 export type SurveyPoint = { name: string; code: string; north: number; east: number; height: number | null };
-export type SurveyFile = { name: string; visible: boolean; points: SurveyPoint[]; skipped: number };
+export type SurveyFile = { name: string; points: SurveyPoint[]; skipped: number };
 
 // Khoảng toạ độ VN-2000 trong nước ta. Hai khoảng không giao nhau nên cột X, Y đặt trước sau đều nhận đúng.
 const isNorth = (v: number) => v > 900_000 && v < 2_700_000;
@@ -90,22 +90,10 @@ export async function rowsFromXlsx(bytes: Uint8Array): Promise<string[][]> {
   return rows;
 }
 
-// Hai máy đo cùng ngày hay ra file trùng tên: khác nội dung thì giữ cả hai, giống hệt thì thay.
-export function addFiles(old: SurveyFile[], files: SurveyFile[]): SurveyFile[] {
-  const out = [...old], same = (a: SurveyFile, b: SurveyFile) => JSON.stringify(a.points) === JSON.stringify(b.points);
-  for (const f of files) {
-    if (out.some((x) => same(x, f))) continue;
-    let name = f.name;
-    for (let i = 2; out.some((x) => x.name === name); i++) name = `${f.name} (${i})`;
-    out.push({ ...f, name });
-  }
-  return out;
-}
-
 export async function readSurvey(name: string, bytes: Uint8Array): Promise<SurveyFile> {
   if (bytes[0] === 0xd0 && bytes[1] === 0xcf) throw new Error("File .xls đời cũ. Mở bằng Excel, lưu lại thành .xlsx rồi nạp.");
   const isZip = bytes[0] === 0x50 && bytes[1] === 0x4b;
   const { points, skipped } = pointsFromRows(isZip ? await rowsFromXlsx(bytes) : rowsFromText(decode(bytes)));
   if (!points.length) throw new Error("Không thấy dòng nào có toạ độ X, Y theo VN-2000.");
-  return { name, visible: true, points, skipped };
+  return { name, points, skipped };
 }

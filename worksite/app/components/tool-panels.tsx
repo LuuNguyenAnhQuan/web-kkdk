@@ -144,12 +144,13 @@ export function ParcelTip({ sheet, parcel: p, at, account, editable, onSave, onD
 }
 
 // Thanh nút nhanh ở góc trên bên phải bản đồ.
-type QuickProps = { tool: string | null; satellite: boolean; landUse: boolean; onSplit: () => void; onMerge: () => void; onMeasure: () => void; onSatellite: () => void; onLandUse: () => void };
-export function QuickBar({ tool, satellite, landUse, onSplit, onMerge, onMeasure, onSatellite, onLandUse }: QuickProps) {
+type QuickProps = { tool: string | null; satellite: boolean; landUse: boolean; onSplit: () => void; onMerge: () => void; onMeasure: () => void; onDraw: () => void; onSatellite: () => void; onLandUse: () => void };
+export function QuickBar({ tool, satellite, landUse, onSplit, onMerge, onMeasure, onDraw, onSatellite, onLandUse }: QuickProps) {
   return (
     <div className="quick" role="toolbar" aria-label="Công cụ nhanh">
       <button type="button" aria-pressed={tool === "tach"} onClick={onSplit} title="Tách thửa">Tách</button>
       <button type="button" aria-pressed={tool === "gop"} onClick={onMerge} title="Gộp thửa">Gộp</button>
+      <button type="button" aria-pressed={tool === "ve"} onClick={onDraw} title="Nối điểm mia thành thửa mới hoặc nét vẽ (phím V)">Vẽ</button>
       <button type="button" aria-pressed={tool === "do"} onClick={onMeasure} title="Đo khoảng cách, diện tích, góc (phím M)">Đo</button>
       <button type="button" aria-pressed={satellite} onClick={onSatellite} title="Bật, tắt ảnh vệ tinh">Vệ tinh</button>
       <button type="button" aria-pressed={landUse} onClick={onLandUse} title="Tô màu thửa theo loại đất">Loại đất</button>

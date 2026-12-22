@@ -12,8 +12,9 @@ import { areaM2, inRing } from "../lib/sheet-geo";
 import { addPoint, finish, NEW_SKETCH, redo, undo, type SketchHistory } from "../lib/sketch";
 import { NO_OVERLAYS, OverlayBox, OverlayForm, switchAllLevels, type Overlays } from "./overlay-panel";
 import { logout as apiLogout, useAccounts } from "../lib/session";
-import { addFiles, type SurveyFile } from "../lib/survey";
-import type { ParcelEdit, WorkData } from "../lib/work-data";
+import { connect, overlapped, toUor, type Drawing, type DrawKind, type NewDrawing } from "../lib/drawing";
+import type { SurveyFile, SurveyPoint } from "../lib/survey";
+import type { ParcelEdit, StoredSurvey, WorkData } from "../lib/work-data";
 import { AdminBoard } from "./admin-board";
 import { AttrGrid } from "./attr-grid";
 import { Avatar } from "./avatar";
@@ -21,8 +22,9 @@ import { CardForm } from "./card-dialog";
 import { CoordForm } from "./coord-dialog";
 import { GcnForm } from "./gcn-dialog";
 import { Inbox } from "./inbox";
-import { ChangesList, ChangesPanel } from "./changes-panel";
+import { changeKey, ChangesList, ChangesPanel, drawingKey } from "./changes-panel";
 import { ConvertDialog } from "./convert-dialog";
+import { DrawPanel } from "./draw-panel";
 import { ExportDialog, logCsv, LogDialog, MapsDialog, Modal, SwitchDialog, UnitDialog, UploadDialog } from "./dialogs";
 import { allLevels, DEFAULT_OPTIONS, LayersPanel, savedOptions, saveOption, type Level, type MapOptions } from "./layers-panel";
 import { MapView } from "./map-view";
@@ -35,7 +37,7 @@ import { SurveyBox, SurveyForm } from "./survey-panel";
 import { notify } from "./toast";
 import { MergePanel, ParcelTip, QuickBar, SatellitePanel, SnapPicker, SplitPanel, validMeridian, type SatelliteState } from "./tool-panels";
 
-type Tool = "tach" | "gop" | "do" | "sat" | null;
+type Tool = "tach" | "gop" | "ve" | "do" | "sat" | null;
 type Dialog = "unit" | "maps" | "upload" | "log" | "export" | "switch" | "logout" | "overlay" | "survey" | "cardScan" | "card" | "gcnScan" | "gcn" | "coords" | "password" | "deleted" | "convert" | null;
 
 // Ứng dụng làm việc giống web-kkdk: thanh menu, bản đồ, bảng lớp, bảng thuộc tính, lịch sử biến động.
@@ -58,7 +60,7 @@ export function KkdkApp({ account, data }: { account: Account; data: WorkData })
   // Quản trị vào trang quản trị trước, bấm "Kê khai" mới ra bản đồ và bảng thuộc tính.
   const [page, setPage] = useState<"admin" | "kekhai">(account.role === "admin" ? "admin" : "kekhai");
   const adminHome = account.role === "admin" && page === "admin";
-  const [viewedChange, setViewedChange] = useState<number | null>(null);
+  const [viewed, setViewed] = useState<string | null>(null); // dòng đang xem trong lịch sử biến động
   const [layersFolded, setLayersFolded] = useState(false);
   const [attrFolded, setAttrFolded] = useState(false);
   const [hiddenLevels, setHiddenLevels] = useState<Set<number>>(new Set());
@@ -82,20 +84,51 @@ export function KkdkApp({ account, data }: { account: Account; data: WorkData })
   const [focus, setFocus] = useState<{ no: number; n: number } | null>(null);
 
   const [overlays, setOverlays] = useState<Overlays>(NO_OVERLAYS);
-  // Điểm mia: file giữ toạ độ mét, đổi sang UOR của tờ đang mở khi vẽ.
-  const [survey, setSurvey] = useState<SurveyFile[]>([]);
   const [look, setLook] = useState<Point[] | null>(null);
-  const toUor = (p: { north: number; east: number }): Point => {
-    const { doc } = geo!.drawing;
-    return [p.east * doc.uorPerMaster + doc.goxUor, p.north * doc.uorPerMaster + doc.goyUor];
-  };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const marks = useMemo(() => (geo ? survey.filter((f) => f.visible).flatMap((f) => f.points.map((p) => ({ pt: toUor(p), label: `${p.name} ${p.code}`.trim() }))) : []), [geo, survey]);
-  function addSurvey(files: SurveyFile[]) {
-    setSurvey((old) => addFiles(old, files));
-    setLook(files.flatMap((f) => f.points.map(toUor)));
+
+  // Điểm mia: danh sách file nằm trên máy chủ, bật file nào mới tải điểm của file đó.
+  // File mình nạp thì tự bật, file người khác nạp thì bật khi cần. toggled ghi các lần bật, tắt bằng tay.
+  const { surveys, readSurveyPoints } = data;
+  const [toggled, setToggled] = useState<Map<number, boolean>>(new Map());
+  const [points, setPoints] = useState<Map<number, SurveyPoint[]>>(new Map());
+  const shownSurveys = useMemo(() => new Set(surveys.filter((f) => toggled.get(f.id) ?? f.createdBy === account.username).map((f) => f.id)), [surveys, toggled, account.username]);
+  useEffect(() => {
+    let stop = false;
+    for (const id of shownSurveys) if (!points.has(id)) {
+      readSurveyPoints(id).then((list) => { if (!stop) setPoints((old) => new Map(old).set(id, list)); }).catch((e) => say(errorText(e), true));
+    }
+    return () => { stop = true; };
+  }, [shownSurveys, points, readSurveyPoints]);
+  const surveyUor = (list: SurveyPoint[]) => list.map((p) => toUor(geo!, [p.east, p.north]));
+  const marks = useMemo(() => (geo ? [...shownSurveys].flatMap((id) => (points.get(id) ?? []).map((p) => ({ pt: toUor(geo, [p.east, p.north]), name: p.name, label: `${p.name} ${p.code}`.trim() }))) : []), [geo, shownSurveys, points]);
+  async function addSurvey(files: SurveyFile[]) {
+    const failed: string[] = [], saved: SurveyFile[] = [];
+    for (const f of files) {
+      try {
+        const { id } = await data.addSurvey(f);
+        setPoints((old) => new Map(old).set(id, f.points));
+        setToggled((old) => new Map(old).set(id, true));
+        saved.push(f);
+      } catch (e) { failed.push(`${f.name}: ${errorText(e)}`); }
+    }
+    if (saved.length) setLook(saved.flatMap((f) => surveyUor(f.points)));
     setLayersFolded(false);
+    return failed;
   }
+  async function lookSurvey(id: number) {
+    setToggled((old) => new Map(old).set(id, true));
+    try { setLook(surveyUor(points.get(id) ?? await readSurveyPoints(id))); } catch (e) { say(errorText(e), true); }
+  }
+  const removeSurvey = (f: StoredSurvey) => confirm(`Gỡ file điểm ${f.name} khỏi tờ này? Mọi người sẽ không thấy file này nữa.`) && act(() => data.removeSurvey(f.id), `Đã gỡ ${f.name}.`);
+
+  // Nét nối từ điểm mia. Thửa mới đã duyệt mà bị xoá, gộp hoặc tách lại thì ranh cũ không vẽ nữa.
+  const [drawKind, setDrawKind] = useState<DrawKind>("thua");
+  const drawings = useMemo(() => {
+    const rings = new Set(live.map((p) => p.ring));
+    return data.drawings.filter((d) => d.status === "cho" || (d.status === "duyet" && (d.kind === "net" || rings.has(d.pts))));
+  }, [data.drawings, live]);
+  const overlaps = useMemo(() => new Map(geo ? data.drawings.filter((d) => d.kind === "thua" && d.status === "cho").map((d) => [d.id, overlapped(d.pts, live, geo.upm * 0.05)]) : []), [data.drawings, live, geo]);
+  const overlap = useMemo(() => (geo && tool === "ve" && drawKind === "thua" ? overlapped(cut, live, geo.upm * 0.05) : []), [geo, tool, drawKind, cut, live]);
   const [tipDirty, setTipDirty] = useState(false); // thẻ thửa có sửa chưa lưu
   const [closeAfterScan, setCloseAfterScan] = useState(false); // quét từ thẻ thửa: ghi xong thì đóng hộp quét
   const working = useRef(false); // đang ghi lên máy chủ, chặn bấm hai lần
@@ -122,7 +155,8 @@ export function KkdkApp({ account, data }: { account: Account; data: WorkData })
   // Đồng bộ với người khác: 15 giây tải lại một lần. Đang sửa dở hoặc đang tách, gộp thì chờ.
   const unsavedCount = edits.size + (tipDirty ? 1 : 0); // sửa trên bảng và trên thẻ thửa
   const unsaved = unsavedCount > 0;
-  const busy = unsaved || tool === "tach" || tool === "gop" || ["cardScan", "card", "gcnScan", "gcn", "coords"].includes(dialog ?? "");
+  const drawing = tool === "ve" && cut.length > 1; // có nét nối dở chưa lưu
+  const busy = unsaved || drawing || tool === "tach" || tool === "gop" || ["cardScan", "card", "gcnScan", "gcn", "coords"].includes(dialog ?? "");
   const { reload } = data;
   useEffect(() => {
     if (busy) return;
@@ -132,11 +166,11 @@ export function KkdkApp({ account, data }: { account: Account; data: WorkData })
 
   // Đóng tab hoặc tải lại trang khi còn sửa chưa lưu: trình duyệt hỏi lại.
   useEffect(() => {
-    if (!unsaved) return;
+    if (!unsaved && !drawing) return;
     const ask = (e: BeforeUnloadEvent) => e.preventDefault();
     window.addEventListener("beforeunload", ask);
     return () => window.removeEventListener("beforeunload", ask);
-  }, [unsaved]);
+  }, [unsaved, drawing]);
 
   const selected = live.find((p) => p.no === selectedNo) ?? null;
   const say = (text: string, bad = false) => { setStatus({ text, bad }); if (bad) notify(text); };
@@ -178,7 +212,7 @@ export function KkdkApp({ account, data }: { account: Account; data: WorkData })
 
   // ---- Chọn thửa ----
   function pickOnMap(no: number | null, at: { x: number; y: number }) {
-    if (tool === "do") return; // đang đo, bấm là đặt điểm
+    if (tool === "do" || tool === "ve") return; // bấm là đặt điểm
     if (tool === "gop") {
       if (no !== null) pickMerge(mergeNos.includes(no) ? mergeNos.filter((n) => n !== no) : [...mergeNos, no]);
       return;
@@ -196,6 +230,10 @@ export function KkdkApp({ account, data }: { account: Account; data: WorkData })
   // Điểm bấm trên bản đồ (toạ độ UOR): thêm vào đường cắt, hoặc chọn mảnh giữ số cũ khi đã xem trước.
   function mapPoint(pt: Point) {
     if (tool === "do") return setSketch((old) => addPoint(old, pt, measure));
+    if (tool === "ve") {
+      if (sketch.now.done) return notify("Nét đã khép. Lưu, hoặc hoàn tác để vẽ tiếp.");
+      return setSketch((old) => addPoint(old, pt, drawSketchKind));
+    }
     if (tool !== "tach" || splitNo === null) return;
     if (preview) {
       if (preview.length === 2 && inRing(pt, preview[1])) {
@@ -269,6 +307,32 @@ export function KkdkApp({ account, data }: { account: Account; data: WorkData })
       afterChangeSaved("Đã lưu, đang chờ duyệt. Vào Công cụ, Lịch sử biến động để duyệt.");
     } catch (e) { setToolMsg(errorText(e)); say(errorText(e), true); }
     finally { working.current = false; }
+  }
+
+  // ---- Vẽ từ điểm mia ----
+  const drawSketchKind = drawKind === "thua" ? "area" : "length";
+  function connectNames(names: string) {
+    try {
+      const { points: found, repeated } = connect(names, marks, cut.at(-1));
+      setSketch((old) => found.reduce((h, pt) => (h.now.done ? h : addPoint(h, pt, drawSketchKind)), old));
+      if (repeated.length) notify(`Điểm ${repeated.join(", ")} có ở nhiều chỗ, web đã chọn điểm gần nhất. Kiểm tra lại trên bản đồ.`);
+      return true;
+    } catch (e) { notify(errorText(e)); return false; }
+  }
+  async function saveDrawing(form: NewDrawing) {
+    if (working.current) return false;
+    working.current = true;
+    try {
+      const r = await data.addDrawing(form, cut);
+      setSketch(NEW_SKETCH);
+      say(`Đã lưu ${r.parcel_no ? `thửa mới ${r.parcel_no}, ${r.area!.toFixed(2)} m²` : "nét vẽ"}, đang chờ duyệt. Xem ở Công cụ, Lịch sử biến động.`);
+      return true;
+    } catch (e) { say(errorText(e), true); return false; }
+    finally { working.current = false; }
+  }
+  function viewDrawing(d: Drawing) {
+    setViewed(drawingKey(d.id));
+    setLook([...d.pts]);
   }
 
   function selectFromGrid(no: number) {
@@ -352,6 +416,7 @@ export function KkdkApp({ account, data }: { account: Account; data: WorkData })
     if (unsaved && (next === "tach" || next === "gop")) return say("Lưu hoặc huỷ các sửa thuộc tính trước khi biến động.", true);
     if (next && !leaveTip()) return;
     if (next && !geo) return say("Chưa mở tờ bản đồ nào.", true);
+    if (drawing && !confirm("Nét đang nối chưa lưu. Bỏ nét này?")) return;
     setTool(next);
     setTip(null);
     setMergeNos([]);
@@ -377,7 +442,7 @@ export function KkdkApp({ account, data }: { account: Account; data: WorkData })
   }
 
   function viewChange(c: Change) {
-    setViewedChange(c.id);
+    setViewed(changeKey(c.id));
     const first = [...c.before, ...c.after].find((no) => live.some((p) => p.no === no));
     if (first !== undefined) selectFromGrid(first);
   }
@@ -392,6 +457,7 @@ export function KkdkApp({ account, data }: { account: Account; data: WorkData })
       if (e.repeat) return;
       if (tipDirty) document.querySelector<HTMLFormElement>(".tip-form")?.requestSubmit();
       else if (edits.size) save();
+      else if (tool === "ve") document.querySelector<HTMLFormElement>(".draw-form")?.requestSubmit();
       else if (preview) saveChange();
       else notify("Chưa có thay đổi nào để lưu.");
       return;
@@ -400,12 +466,14 @@ export function KkdkApp({ account, data }: { account: Account; data: WorkData })
     if (target.closest("input:not([type=checkbox]), select, textarea")) return;
     const ctrl = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
     if (key === "m" && !ctrl && !e.altKey && !e.repeat && geo) return openTool(tool === "do" ? null : "do");
-    if (tool === "tach" || tool === "do") {
+    if (key === "v" && !ctrl && !e.altKey && !e.repeat && geo) return openTool(tool === "ve" ? null : "ve");
+    if (tool === "tach" || tool === "do" || tool === "ve") {
       const back = e.key === "Backspace" || (ctrl && key === "z" && !e.shiftKey);
       const again = ctrl && (key === "y" || (key === "z" && e.shiftKey));
       if (back || again) { e.preventDefault(); return stepSketch(back ? undo : redo); }
     }
     if (tool === "do" && e.key === "Enter" && !target.closest("button")) return setSketch((old) => finish(old, measure));
+    if (tool === "ve" && e.key === "Enter" && !target.closest("button")) return setSketch((old) => finish(old, drawSketchKind));
     if (tool !== "tach" && tool !== "gop") return;
     if (e.key === "Enter" && !e.repeat && !target.closest("button")) {
       if (preview) saveChange(); else notify(tool === "tach" ? "Đường cắt chưa cắt qua hết thửa." : "Chọn ít nhất 2 thửa chung cạnh để gộp.");
@@ -435,6 +503,7 @@ export function KkdkApp({ account, data }: { account: Account; data: WorkData })
 
   async function openSheet(s: SheetInfo) {
     if (edits.size && !confirm(`Còn ${edits.size} thửa sửa chưa lưu. Bỏ các sửa đó để mở tờ khác?`)) return;
+    if (drawing && !confirm("Nét đang nối chưa lưu. Bỏ nét này để mở tờ khác?")) return;
     if (!leaveTip()) return;
     setEdits(new Map());
     setTool(null);
@@ -482,6 +551,7 @@ export function KkdkApp({ account, data }: { account: Account; data: WorkData })
     { label: "Công cụ", items: [
       { label: "Tách thửa", onClick: () => openTool("tach") },
       { label: "Gộp thửa", onClick: () => openTool("gop") },
+      { label: "Vẽ từ điểm mia", onClick: () => openTool("ve") },
       { label: "Đo khoảng cách, diện tích, góc", onClick: () => openTool("do") },
       { label: "Lịch sử biến động", onClick: () => setChangesOpen(true) },
       { label: "Ảnh vệ tinh", onClick: () => openTool("sat") },
@@ -498,12 +568,20 @@ export function KkdkApp({ account, data }: { account: Account; data: WorkData })
   ];
 
   const changesProps = {
-    account, changes, viewedId: viewedChange, onView: viewChange,
-    onReview: (id: number, decision: "duyet" | "huy") => act(() => data.reviewChange(id, decision), decision === "duyet" ? "Đã duyệt biến động." : "Đã huỷ biến động."),
-    onHide: (id?: number) => act(() => data.hideChanges(id), "Đã xoá khỏi lịch sử biến động."),
+    account, changes, drawings: data.drawings, overlaps, viewed,
+    change: {
+      onView: viewChange,
+      onReview: (id: number, decision: "duyet" | "huy") => act(() => data.reviewChange(id, decision), decision === "duyet" ? "Đã duyệt biến động." : "Đã huỷ biến động."),
+      onHide: (id?: number) => act(() => data.hideChanges(id), "Đã xoá khỏi lịch sử biến động."),
+    },
+    drawing: {
+      onView: viewDrawing,
+      onReview: (id: number, decision: "duyet" | "huy") => act(() => data.reviewDrawing(id, decision), decision === "duyet" ? "Đã duyệt, mọi người đều thấy." : "Đã huỷ."),
+      onHide: (id: number) => act(() => data.hideDrawing(id), "Đã xoá khỏi lịch sử biến động."),
+    },
   };
 
-  const drawn = useMemo(() => (tool === "tach" ? { ...sketch.now, kind: "cut" as const } : tool === "do" ? { ...sketch.now, kind: measure } : null), [tool, sketch, measure]);
+  const drawn = useMemo(() => (tool === "tach" ? { ...sketch.now, kind: "cut" as const } : tool === "do" ? { ...sketch.now, kind: measure } : tool === "ve" ? { ...sketch.now, kind: drawSketchKind } as const : null), [tool, sketch, measure, drawSketchKind]);
 
   return (
     <div className="kkdk">
@@ -554,12 +632,14 @@ export function KkdkApp({ account, data }: { account: Account; data: WorkData })
             preview={tool ? preview : null}
             onPick={pickOnMap}
             onPoint={mapPoint}
-            onFinish={() => { if (tool === "do") setSketch((old) => finish(old, measure)); }}
-            snapMode={tool === "do" || (tool === "tach" && splitNo !== null && !preview) ? snap : null}
+            onFinish={() => { if (tool === "do" || tool === "ve") setSketch((old) => finish(old, tool === "do" ? measure : drawSketchKind)); }}
+            snapMode={tool === "do" || (tool === "ve" && !sketch.now.done) || (tool === "tach" && splitNo !== null && !preview) ? snap : null}
             satellite={sat.on && validMeridian(sat.meridian) ? { meridian: Number(sat.meridian), opacity: sat.opacity / 100 } : null}
             focus={focus}
             overlays={overlays.files}
             marks={marks}
+            drawings={drawings}
+            viewedDrawing={viewed?.startsWith("ve") ? Number(viewed.slice(2)) : null}
             look={look}
           >
             {table && <button type="button" className="map-reset map-table" onClick={() => setTable(null)}>Xoá ranh toạ độ</button>}
@@ -571,6 +651,7 @@ export function KkdkApp({ account, data }: { account: Account; data: WorkData })
                 onSplit={() => openTool(tool === "tach" ? null : "tach")}
                 onMerge={() => openTool(tool === "gop" ? null : "gop")}
                 onMeasure={() => openTool(tool === "do" ? null : "do")}
+                onDraw={() => openTool(tool === "ve" ? null : "ve")}
                 onSatellite={toggleSatellite}
                 onLandUse={() => setOption("fillLandUse", !options.fillLandUse)}
               />
@@ -613,6 +694,23 @@ export function KkdkApp({ account, data }: { account: Account; data: WorkData })
                 canSave={preview !== null}
                 onSave={saveChange}
                 onClose={() => openTool(null)}
+              />
+            )}
+            {tool === "ve" && geo && (
+              <DrawPanel
+                kind={drawKind}
+                onKind={(kind) => { setDrawKind(kind); setSketch((old) => (old.now.done ? undo(old) : old)); }}
+                sketch={sketch}
+                upm={geo.upm}
+                snapPicker={<SnapPicker value={snap} onChange={setSnap} />}
+                hasMarks={marks.length > 0}
+                overlap={overlap}
+                onConnect={connectNames}
+                onUndo={() => stepSketch(undo)}
+                onRedo={() => stepSketch(redo)}
+                onClear={() => setSketch(NEW_SKETCH)}
+                onClose={() => openTool(null)}
+                onSave={saveDrawing}
               />
             )}
             {tool === "do" && geo && (
@@ -658,7 +756,7 @@ export function KkdkApp({ account, data }: { account: Account; data: WorkData })
           onToggle={toggleLevel}
           onAll={setAllLevels}
           onAllOverlay={(on) => setOverlays((old) => switchAllLevels(old, on))}
-          overlayBox={<><SurveyBox files={survey} onChange={setSurvey} onLook={(f) => geo && setLook(f.points.map(toUor))} /><OverlayBox value={overlays} onChange={setOverlays} /></>}
+          overlayBox={<><SurveyBox files={surveys} shown={shownSurveys} canRemove={(f) => reviewer || f.createdBy === account.username} onToggle={(id, on) => setToggled((old) => new Map(old).set(id, on))} onLook={lookSurvey} onRemove={removeSurvey} /><OverlayBox value={overlays} onChange={setOverlays} /></>}
           onActive={pickLevel}
           options={options}
           onOption={setOption}

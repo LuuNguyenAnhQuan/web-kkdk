@@ -19,14 +19,14 @@ type Props = {
   onSelect: (no: number) => void;
   onMessage: (text: string, bad?: boolean) => void;
   onClose: () => void;
-  changesList: React.ReactNode; // danh sách biến động tách, gộp
+  changesList: React.ReactNode; // danh sách tách, gộp, nét vẽ
 };
 
 type Tab = "queue" | "changes" | "summary";
 
 // Bảng của người kiểm duyệt: hàng chờ duyệt, tổng hợp việc người nhập, xuất báo cáo.
 export function ReviewBoard({ reviewer, accounts, data, selectedNo, onSelect, onMessage, onClose, changesList }: Props) {
-  const { parcels, log, changes } = data;
+  const { parcels, log, changes, drawings } = data;
   const [tab, setTab] = useState<Tab>("queue");
   const [notes, setNotes] = useState<Record<number, string>>({});
   const working = useRef(false);
@@ -36,7 +36,7 @@ export function ReviewBoard({ reviewer, accounts, data, selectedNo, onSelect, on
   const queue = live.filter((p) => p.status === "da");
   const declared = live.length - count("chua");
   const percent = live.length ? Math.round((declared / live.length) * 100) : 0;
-  const waitingChanges = changes.filter((c) => c.status === "cho" && !c.hidden).length;
+  const waitingChanges = changes.filter((c) => c.status === "cho" && !c.hidden).length + drawings.filter((d) => d.status === "cho").length;
   const nameOf = (u: string) => accounts.find((a) => a.username === u)?.name ?? u;
   const rows = summarizeByUser(accounts, live, log);
   const recent = [...log].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 6);

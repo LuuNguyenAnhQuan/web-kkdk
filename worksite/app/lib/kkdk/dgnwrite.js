@@ -676,7 +676,9 @@ export async function exportDgnWithBoundaries(orig, changes, opts = {}) {
   const dead = [], warnings = [];
   for (const c of [...changes].sort((a, b) => a.id - b.id)) {
     const { before, after } = c.data;
-    if (before.length === 1 && after.length === 2) {
+    if (!before.length) { // thửa mới vẽ trên web: thêm cả vòng ranh
+      for (const { ring } of after) items.push({ type: 4, level: 10, pts: [...ring, ring[0]], head: template.head, fresh: true, red: true });
+    } else if (before.length === 1 && after.length === 2) {
       const paths = cutPaths(before[0], after, tol);
       if (!paths.length) warnings.push(`Biến động ${c.id}: không xác định được đường cắt.`);
       for (const path of paths) {

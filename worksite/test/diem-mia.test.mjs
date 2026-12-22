@@ -1,7 +1,7 @@
 // Kiểm bộ đọc file điểm mia. Chạy: npm test
 import assert from "node:assert/strict";
 import test from "node:test";
-import { addFiles, pointsFromRows, readSurvey, rowsFromText } from "../app/lib/survey.ts";
+import { pointsFromRows, readSurvey, rowsFromText } from "../app/lib/survey.ts";
 
 const read = (text) => pointsFromRows(rowsFromText(text));
 
@@ -27,12 +27,6 @@ test("Excel có dòng tiêu đề, không có tên điểm", async () => {
   const { toXlsx } = await import("../app/lib/convert.ts");
   const file = await readSurvey("a.xlsx", toXlsx([["Tọa độ X", "Tọa độ Y", "Ghi chú"], [1763190.273, 477476.644, "Góc & rào"], [1763219.844, 477414.676, ""]], "Diem"));
   assert.deepEqual(file.points.map((p) => [p.name, p.code]), [["1", "Góc & rào"], ["2", ""]]);
-});
-
-test("file trùng tên khác nội dung thì giữ cả hai, giống hệt thì không thêm", async () => {
-  const file = (line) => readSurvey("20261018_1.csv", new TextEncoder().encode(line));
-  const a = await file("1,1738471.584,552728.470,35.403,r"), b = await file("1,1738400.000,552700.000,35.000,r");
-  assert.deepEqual(addFiles([a], [b, a]).map((f) => f.name), ["20261018_1.csv", "20261018_1.csv (2)"]);
 });
 
 test("file không có toạ độ và file .xls cũ báo lỗi rõ", async () => {

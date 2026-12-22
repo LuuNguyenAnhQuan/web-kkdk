@@ -449,3 +449,9 @@ dialog.dlg h2 { padding-right: 34px; }
 .quick button:hover { background: var(--k-sky); }
 .quick button[aria-pressed="true"] { background: var(--k-blue); color: #fff; }
 .board-body .change-item { border-radius: 8px; }
+
+.draw-form { margin-top: 6px; }
+.kkdk .tool .draw-form .primary { background: var(--k-blue); border-color: var(--k-blue); color: #fff; }
+.draw-warn { color: #c0392b; font-weight: 700; }
+.draw-names { display: grid; grid-template-columns: 1fr auto; gap: 6px; align-items: end; }
+.draw-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }

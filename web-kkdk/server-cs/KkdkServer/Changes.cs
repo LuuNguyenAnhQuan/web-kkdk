@@ -18,6 +18,7 @@ sealed partial class Api
     {
         db.Rows("SELECT id FROM parcels WITH(UPDLOCK,HOLDLOCK) WHERE sheet=@p0",sheet);
         db.Rows("SELECT id FROM parcel_changes WITH(UPDLOCK,HOLDLOCK) WHERE sheet=@p0",sheet);
+        db.Rows("SELECT id FROM map_drawings WITH(UPDLOCK,HOLDLOCK) WHERE sheet=@p0",sheet);
     }
     static double Finite(JsonElement x)
     {
@@ -118,13 +119,14 @@ sealed partial class Api
         if(kind=="tach")
         {
             maxNo=Math.Max(maxNo,before.Max(x=>int.Parse(x.no)));
-            foreach(var n in all.SelectMany(x=>Touch(Data(x)))) maxNo=Math.Max(maxNo,int.Parse(n));
+            var drawn=DrawnNos(db,sheet); // số đã giữ cho thửa mới vẽ trên web
+            foreach(var n in all.SelectMany(x=>Touch(Data(x))).Concat(drawn)) maxNo=Math.Max(maxNo,int.Parse(n));
             maxNo=Math.Max(maxNo,Convert.ToInt32(db.Scalar("SELECT COALESCE(MAX(TRY_CAST(parcel_no AS int)),0) FROM parcels WHERE sheet=@p0",sheet)));
             maxNo=Math.Max(maxNo,Convert.ToInt32(db.Scalar("SELECT COALESCE(MAX(TRY_CAST(t.so_thua AS int)),0) FROM gtp_thua t JOIN gtp_sheets s ON s.id=t.sheet_id WHERE s.sheet=@p0",sheet)));
             if(maxNo>=999999) throw Bad("Đã hết số thửa có thể cấp.");
             // Người dùng chọn mảnh giữ số: rings[0] giữ số cũ, rings[1] lấy số mới.
             // Số của lần tách đã huỷ (còn trống) được dùng lại trước, nhỏ nhất trước.
-            var taken=active.SelectMany(x=>Touch(Data(x))).ToHashSet();
+            var taken=active.SelectMany(x=>Touch(Data(x))).Concat(drawn).ToHashSet();
             // Số đang có trên bản đồ vừa nạp (client gửi lên) thì không dùng lại.
             var onMap=Get(b,"onMap");
             if(onMap.ValueKind==JsonValueKind.Array) foreach(var x in onMap.EnumerateArray()) taken.Add(CoalesceString(x));

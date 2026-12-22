@@ -92,3 +92,24 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID('dbo.audit') 
 CREATE INDEX IX_audit_user ON dbo.audit(user_id,id);
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID('dbo.parcel_history') AND name='IX_parcel_history_parcel')
 CREATE INDEX IX_parcel_history_parcel ON dbo.parcel_history(parcel_id,id);
+-- Điểm mia đi đo về: mỗi file một dòng, data là mảng điểm JSON. hidden=1 là đã gỡ.
+IF OBJECT_ID('dbo.survey_points','U') IS NULL
+CREATE TABLE dbo.survey_points (
+ id int IDENTITY PRIMARY KEY, sheet nvarchar(40) COLLATE Latin1_General_100_BIN2 NOT NULL,
+ name nvarchar(260) NOT NULL, point_count int NOT NULL, data nvarchar(max) NOT NULL CHECK(ISJSON(data)=1),
+ created_by int NOT NULL REFERENCES dbo.users(id), created_at bigint NOT NULL, hidden int NOT NULL DEFAULT 0);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID('dbo.survey_points') AND name='IX_survey_points_sheet')
+CREATE INDEX IX_survey_points_sheet ON dbo.survey_points(sheet,id);
+-- Nét vẽ nối trên web: thua (thửa mới) hoặc net (đường). data là mảng [Đông, Bắc] tính bằng mét.
+IF OBJECT_ID('dbo.map_drawings','U') IS NULL
+CREATE TABLE dbo.map_drawings (
+ id int IDENTITY PRIMARY KEY, sheet nvarchar(40) COLLATE Latin1_General_100_BIN2 NOT NULL,
+ kind nvarchar(4) NOT NULL CHECK(kind IN ('thua','net')),
+ status nvarchar(5) NOT NULL CHECK(status IN ('cho','duyet','huy')),
+ parcel_no nvarchar(6) COLLATE Latin1_General_100_BIN2 NOT NULL DEFAULT '',
+ land_use nvarchar(60) COLLATE Latin1_General_100_BIN2 NOT NULL DEFAULT '', note nvarchar(200) NOT NULL DEFAULT '',
+ area float NULL, data nvarchar(max) NOT NULL CHECK(ISJSON(data)=1),
+ created_by int NOT NULL REFERENCES dbo.users(id), created_at bigint NOT NULL,
+ reviewed_by int NULL REFERENCES dbo.users(id), reviewed_at bigint NULL, hidden int NOT NULL DEFAULT 0);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID('dbo.map_drawings') AND name='IX_map_drawings_sheet')
+CREATE INDEX IX_map_drawings_sheet ON dbo.map_drawings(sheet,id);

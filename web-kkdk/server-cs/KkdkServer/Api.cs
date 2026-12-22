@@ -340,6 +340,8 @@ sealed partial class Api(string connection, string publicDir, string mapDir)
         }
         var extra=await Extra(db,c,p);
         if(extra.Item1) return extra.Item2!;
+        var drawing=await DrawingApi(db,c,p);
+        if(drawing.Item1) return drawing.Item2!;
         if(p=="/api/users"||p.StartsWith("/api/users/",StringComparison.Ordinal))
         {
             var u=User(db,c,"admin");
