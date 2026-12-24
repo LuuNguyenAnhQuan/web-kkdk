@@ -10,7 +10,7 @@ import { ortho, type Sketch, type SketchKind } from "../lib/sketch";
 import { drawCoord, drawSketch, drawSnap } from "../lib/sketch-draw";
 import { createSnapIndex, findSnap, type Snap } from "../lib/snap";
 import type { Drawing } from "../lib/drawing";
-import { drawDrawings, drawMarks, type Mark } from "../lib/survey-draw";
+import { drawDrawings, type Mark } from "../lib/survey-draw";
 import type { MapOptions } from "./layers-panel";
 
 const SNAP_PX = 12; // bán kính bắt điểm, như web-kkdk
@@ -24,7 +24,7 @@ type Props = {
   picking: boolean; // đang chọn thửa để tách, gộp
   hiddenLevels: Set<number>;
   overlays: Overlay[]; // bản đồ phụ ốp lên để đối chiếu
-  marks: Mark[]; // điểm mia đang bật
+  marks: Mark[]; // điểm đo đang hiện, để bắt điểm
   drawings: Drawing[]; // nét đã lưu cần vẽ thêm
   viewedDrawing: number | null; // nét đang xem trong danh sách
   look?: Point[] | null; // đưa khung nhìn tới vùng chứa các điểm này
@@ -79,6 +79,12 @@ export function MapView(props: Props) {
     wrap.style.setProperty("--tip-y", `${y - a.y}px`);
   }
 
+  // Vừa khung theo các thửa. Tờ phun điểm thì theo cả các điểm đo.
+  function fitAll(g: SheetGeo, width: number, height: number) {
+    const { parcels: list, marks } = latest.current;
+    view.current = fitView(g.drawing.doc, g.blank && marks.length ? [...list, { ring: marks.map((m) => m.pt) }] : list, width, height);
+  }
+
   function drawTiles(width: number, height: number, dpr: number) {
     const canvas = satRef.current!, ctx = canvas.getContext("2d")!;
     const { geo: g, satellite: sat } = latest.current;
@@ -108,7 +114,7 @@ export function MapView(props: Props) {
       const w = Math.round(width * dpr), h = Math.round(height * dpr);
       if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
     }
-    if (needFit.current && p.geo) { view.current = fitView(p.geo.drawing.doc, p.parcels, width, height); needFit.current = false; }
+    if (needFit.current && p.geo) { fitAll(p.geo, width, height); needFit.current = false; }
     const started = performance.now();
     const scene: Scene = {
       drawing: p.geo?.drawing ?? null, hidden: p.hiddenLevels, overlays: p.overlays, parcels: p.parcels, changes: p.changes,
@@ -155,20 +161,28 @@ export function MapView(props: Props) {
 
   function drawMarkLayer() {
     const canvas = markRef.current!, ctx = canvas.getContext("2d")!, dpr = window.devicePixelRatio || 1;
-    const { geo: g, marks, drawings, viewedDrawing } = latest.current;
+    const { geo: g, drawings, viewedDrawing } = latest.current;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    if (!g || !(marks.length || drawings.length)) return;
+    if (!g || !drawings.length) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const screen = (p: Point) => toScreen(g.drawing.doc, view.current, ...p);
     drawDrawings(ctx, drawings, viewedDrawing, screen);
-    drawMarks(ctx, marks, canvas.width / dpr, canvas.height / dpr, screen);
   }
   const markLayer = useRef(drawMarkLayer);
   markLayer.current = drawMarkLayer;
-  useEffect(() => markLayer.current(), [props.marks, props.drawings, props.viewedDrawing]);
+  useEffect(() => markLayer.current(), [props.drawings, props.viewedDrawing]);
 
   useEffect(() => { needFit.current = true; anchor.current = null; }, [geo]);
+  // Tờ phun điểm: điểm đo tải xong mới biết vùng cần xem.
+  const firstMarks = useRef<SheetGeo | null>(null);
+  useEffect(() => {
+    if (!geo?.blank || !props.marks.length || firstMarks.current === geo) return;
+    firstMarks.current = geo;
+    needFit.current = true;
+    schedule();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [geo, props.marks]);
   useEffect(() => setTileError(false), [satellite?.meridian, geo]);
   const selectedKey = props.selected.join();
   useEffect(schedule, [geo, parcels, props.changes, selectedKey, props.picking, props.hiddenLevels, props.overlays, options, props.landIndex, props.preview, props.table, satellite?.meridian, !!satellite]);
@@ -185,7 +199,7 @@ export function MapView(props: Props) {
     const { width, height } = size();
     if (!width || !height || !geo) return;
     const [x0, y0, x1, y1] = boxOf(ring);
-    if (needFit.current) { view.current = fitView(geo.drawing.doc, parcels, width, height); needFit.current = false; }
+    if (needFit.current) { fitAll(geo, width, height); needFit.current = false; }
     const minSize = fit ? 40 * geo.upm : 1;
     const w = Math.max(x1 - x0, minSize), h = Math.max(y1 - y0, minSize), s = view.current.scale;
     const least = snapMode ? Math.min(width, height) * 0.35 : 80; // vẽ đường cắt cần nhìn gần hơn
@@ -348,7 +362,7 @@ export function MapView(props: Props) {
       />
       <canvas ref={markRef} className="map-sketch" aria-hidden="true" />
       <canvas ref={sketchRef} className="map-sketch" aria-hidden="true" />
-      {!geo && <div className="map-empty">Chưa mở tờ bản đồ nào. Vào Bản đồ, Nạp tờ BĐĐC để nạp file DGN và GTP.</div>}
+      {!geo && <div className="map-empty">Chưa mở tờ bản đồ nào. Vào Bản đồ, Nạp tờ BĐĐC để nạp file DGN và GTP, hoặc Phun điểm nối vẽ để vẽ từ file điểm đo.</div>}
       <div className="map-hint">{satellite ? (tileError ? "Có ô ảnh vệ tinh tải lỗi. Kiểm tra mạng." : "Ảnh: Google. Kéo để di chuyển, cuộn để phóng thu") : "Kéo để di chuyển, cuộn để phóng thu"}</div>
       <button type="button" className="map-reset" onClick={() => { needFit.current = true; draw(); }}>Thu về vừa khung</button>
       {children}

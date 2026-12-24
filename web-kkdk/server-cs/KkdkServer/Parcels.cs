@@ -22,26 +22,22 @@ sealed partial class Api
         var input=Fields(b,false);
         input["owner_id"]=Text(Get(b,"owner_id"),"Số định danh",20,false);
         db.Begin();
-        var row=Parcel(db,sheet,no,true);
-        if(row!=null&&(int)row["removed"]! ==2) throw new ApiError(409,"Thửa đã bị xoá.");
-        if(row!=null&&S(row,"status")=="duyet") throw new ApiError(409,"Thửa đã được duyệt, không sửa nữa.");
-        if(row!=null&&(int)row["removed"]! !=0)
+        // Thửa chỉ sinh ra khi nạp bản đồ, tách thửa hoặc duyệt thửa vẽ mới.
+        var row=Parcel(db,sheet,no,true)??throw new ApiError(404,"Không có thửa này.");
+        if((int)row["removed"]! ==2) throw new ApiError(409,"Thửa đã bị xoá.");
+        if(S(row,"status")=="duyet") throw new ApiError(409,"Thửa đã được duyệt, không sửa nữa.");
+        if((int)row["removed"]! !=0)
         {
             if(ChangedNos(db,sheet).Contains(no)) throw new ApiError(409,"Thửa đã bị bỏ do biến động.");
             db.Exec("UPDATE parcels SET removed=0 WHERE id=@p0",Id(row)); // số của lần tách đã huỷ được dùng lại
         }
         // Trường không gửi lên thì giữ nguyên: người sau chỉ đè đúng những trường mình sửa.
-        if(row!=null) foreach(var f in input.Keys.ToArray()) if(Null(Get(b,f))) input[f]=S(row,f);
-        var oldLand=row==null?null:S(row,"land_use");
+        foreach(var f in input.Keys.ToArray()) if(Null(Get(b,f))) input[f]=S(row,f);
+        var oldLand=S(row,"land_use");
         var use=input["land_use"];
         if(use.Length>0&&use!=oldLand&&!use.Split('+').All(land.ContainsKey)) throw Bad("Loại đất không có trong danh mục.");
         if(input["owner_id"].Length>0&&!Regex.IsMatch(input["owner_id"],@"\A[0-9A-Za-z]{6,20}\z")) throw Bad("Số định danh chỉ gồm chữ và số, 6–20 ký tự.");
         long now=Now(); int uid=Id(u);
-        if(row==null)
-        {
-            db.Exec("INSERT INTO parcels(sheet,parcel_no,updated_by,updated_at) VALUES(@p0,@p1,@p2,@p3)",sheet,no,uid,now);
-            row=Parcel(db,sheet,no,true)!;
-        }
         var version=Get(b,"version");
         if(!Null(version)&&Num(version)!=(int)row["version"]!) throw new ApiError(409,"Thửa này vừa được người khác sửa. Tải lại rồi sửa tiếp.");
         // Trường không gửi lên thì giữ nguyên.
@@ -50,10 +46,10 @@ sealed partial class Api
         if(input["phone"].Length>0&&!Regex.IsMatch(input["phone"],@"\A[0-9 +().\-]{3,20}\z")) throw Bad("Số điện thoại chỉ gồm chữ số và + ( ) . -");
         if(input["reg_type"] is not ("" or "moi" or "doi")) throw Bad("Chỉ chọn cấp mới hoặc cấp đổi.");
         var changes=labels.Keys.Where(f=>S(row,f)!=input[f]).ToList();
-        foreach(var f in changes) History(db,Id(row),f,row[f],input[f],uid,now);
         if(changes.Count>0)
         {
-            Notify(db,u,row,"sửa "+string.Join(", ",changes.Select(f=>labels[f]))+" của");
+            Notify(db,u,row,"sửa "+string.Join(", ",changes.Select(f=>labels[f]))+" của"); // trước khi ghi lịch sử, để còn biết ai kê khai trước
+            foreach(var f in changes) History(db,Id(row),f,row[f],input[f],uid,now);
             if(S(row,"status")=="chua") db.Exec("UPDATE parcels SET published=@p0 WHERE id=@p1",Snapshot(row),Id(row));
         }
         if(changes.Count>0)
@@ -69,12 +65,7 @@ sealed partial class Api
         db.Begin(); LockSheet(db,sheet);
         if(ChangedNos(db,sheet).Contains(no)) throw new ApiError(409,"Thửa có biến động. Huỷ biến động trước khi xoá.");
         long now=Now(); int uid=Id(u);
-        var row=Parcel(db,sheet,no,true);
-        if(row==null)
-        {
-            db.Exec("INSERT INTO parcels(sheet,parcel_no,updated_by,updated_at) VALUES(@p0,@p1,@p2,@p3)",sheet,no,uid,now);
-            row=Parcel(db,sheet,no,true)!;
-        }
+        var row=Parcel(db,sheet,no,true)??throw new ApiError(404,"Không có thửa này.");
         if((int)row["removed"]! ==2) throw new ApiError(409,"Thửa đã bị xoá.");
         db.Exec("UPDATE parcels SET removed=2,updated_by=@p0,updated_at=@p1,version=version+1 WHERE id=@p2",uid,now,Id(row));
         History(db,Id(row),"removed","","Xoá thửa",uid,now);

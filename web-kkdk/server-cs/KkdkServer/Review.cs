@@ -49,6 +49,10 @@ sealed partial class Api
         db.Exec("UPDATE parcels SET status=@p0,review_note=@p1,reviewed_by=@p2,reviewed_at=@p3,version=version+1,published=@p5 WHERE id=@p4",
             decision, decision == "tuchoi" ? note : "", uid, now, Id(row), published);
         History(db, Id(row), "review", status, decision + (note.Length > 0 ? ": " + note : ""), uid, now, "duyet");
+        // Báo cho người kê khai biết thửa bị trả lại và lý do.
+        if (decision == "tuchoi" && row["declared_by"] is int declarer && declarer != uid)
+            db.Exec("INSERT INTO notifications(user_id,sheet,parcel_no,message,created_at) VALUES(@p0,@p1,@p2,@p3,@p4)", declarer, sheet, no,
+                $"{S(u, "display_name")} trả lại thửa {no}, tờ {sheet}. Lý do: {note}", now);
         Audit(db, uid, reopen ? "reopen_parcel" : "review_parcel", $"{sheet}/{no}: {decision}");
         db.Commit();
         return new { ok = true, status = decision };
@@ -100,26 +104,32 @@ sealed partial class Api
     }
 
     // Nhật ký kê khai của một tờ. mode=multi chỉ lấy thửa do từ 2 tài khoản trở lên sửa.
-    async Task<object> ParcelLog(Db db, HttpContext c, string sheet)
+    async Task<object> ParcelLog(Db db, HttpContext c, Dictionary<string, object?> viewer, string sheet)
     {
         var mode = c.Request.Query["mode"] == "multi" ? "multi" : "all";
-        var rows = db.Rows(@"SELECT p.parcel_no,h.kind,h.new_value,h.at,u.username,u.display_name
+        var rows = db.Rows("SELECT p.parcel_no,h.field,h.kind," + HistoryNew + @",h.at,u.username,u.display_name
             FROM parcel_history h JOIN parcels p ON p.id=h.parcel_id JOIN users u ON u.id=h.user_id
-            WHERE p.sheet=@p0 AND h.kind IN ('sua','duyet') ORDER BY h.id", sheet);
+            WHERE p.sheet=@p0 AND h.kind IN ('sua','duyet') AND h.field<>'removed' ORDER BY h.id", sheet, IsReviewer(viewer) ? 1 : 0, Id(viewer));
         if (mode == "multi")
         {
             var multi = rows.Where(r => S(r, "kind") == "sua").GroupBy(r => S(r, "parcel_no"))
                 .Where(g => g.Select(r => S(r, "username")).Distinct().Count() >= 2).Select(g => g.Key).ToHashSet();
             rows = rows.Where(r => multi.Contains(S(r, "parcel_no"))).ToList();
         }
-        // Mỗi lần lưu sửa nhiều trường chỉ tính một dòng "Kê khai" cho mỗi phút.
-        var log = rows.Select(r => new
+        // Các trường sửa trong một lần lưu có cùng thời điểm nên gom thành một dòng "Kê khai", kèm tên các trường.
+        var log = rows.GroupBy(r => (S(r, "parcel_no"), S(r, "username"), S(r, "kind"), (long)r["at"]!)).Select(g =>
         {
-            no = S(r, "parcel_no"), by = S(r, "display_name"), user = S(r, "username"), at = (long)r["at"]!,
-            code = S(r, "kind") == "sua" ? "khai" : S(r, "new_value").StartsWith("duyet") ? "duyet" : "tuchoi",
-            action = S(r, "kind") == "sua" ? "Kê khai" : S(r, "new_value").StartsWith("duyet") ? "Duyệt" : "Trả lại",
-            note = S(r, "kind") == "duyet" && S(r, "new_value").Contains(": ") ? S(r, "new_value")[(S(r, "new_value").IndexOf(": ", StringComparison.Ordinal) + 2)..] : ""
-        }).DistinctBy(x => (x.no, x.user, x.action, x.at / 60000)).ToArray();
+            var r = g.First();
+            bool edit = S(r, "kind") == "sua", approved = S(r, "new_value").StartsWith("duyet");
+            return new
+            {
+                no = S(r, "parcel_no"), by = S(r, "display_name"), user = S(r, "username"), at = (long)r["at"]!,
+                code = edit ? "khai" : approved ? "duyet" : "tuchoi",
+                action = edit ? "Kê khai" : approved ? "Duyệt" : "Trả lại",
+                note = !edit && S(r, "new_value").Contains(": ") ? S(r, "new_value")[(S(r, "new_value").IndexOf(": ", StringComparison.Ordinal) + 2)..] : "",
+                fields = edit ? g.Select(x => labels.GetValueOrDefault(S(x, "field"), S(x, "field"))).ToArray() : []
+            };
+        }).ToArray();
         if (c.Request.Query["format"] != "csv") return new { sheet, mode, log };
         var csv = new List<object?[]> { new object?[] { "Thửa", "Người thực hiện", "Tài khoản", "Thao tác", "Thời gian", "Ghi chú" } };
         csv.AddRange(log.Select(x => new object?[] { x.no, x.by, x.user, x.action, Time(x.at), x.note }));
@@ -235,7 +245,7 @@ sealed partial class Api
                     var approver = User(db, c, "admin", "kiem");
                     return (true, ApproveAll(db, approver, sheet, await Body(c, 2 * 1024 * 1024)));
                 case ("GET", "report"): User(db, c, "admin", "kiem"); return (true, await Report(db, c, sheet));
-                case ("GET", "log"): User(db, c); return (true, await ParcelLog(db, c, sheet));
+                case ("GET", "log"): return (true, await ParcelLog(db, c, User(db, c), sheet));
             }
         }
         return (false, null);

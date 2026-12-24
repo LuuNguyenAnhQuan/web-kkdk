@@ -7,8 +7,8 @@ const body = Be_Vietnam_Pro({ subsets: ["vietnamese", "latin"], weight: ["400", 
 const head = Manrope({ subsets: ["vietnamese", "latin"], weight: ["400", "500", "600", "700", "800"], variable: "--font-head", display: "swap" });
 
 export const metadata: Metadata = {
-  title: "Chi Nhánh Miền Trung | Trắc địa bản đồ",
-  description: "Chi Nhánh Miền Trung, Trắc địa bản đồ.",
+  title: "Công Ty TNHH MTV Trắc Địa Bản Đồ Chi Nhánh Miền Trung",
+  description: "Công Ty TNHH MTV Trắc Địa Bản Đồ Chi Nhánh Miền Trung",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

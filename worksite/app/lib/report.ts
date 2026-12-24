@@ -51,7 +51,7 @@ export function buildReportCsv(accounts: Account[], parcels: Parcel[], log: LogE
     "",
     csvLine(["Danh sách thửa"]),
     csvLine(["Thửa", "Chủ sử dụng", "Loại đất", "Diện tích (m²)", "Người kê khai", "Trạng thái", "Ghi chú"]),
-    ...parcels.map((p) => csvLine([p.no, p.owner, p.landUse, p.area.toFixed(1), p.declaredBy, STATUS_LABEL[p.status], p.note])),
+    ...parcels.map((p) => csvLine([p.no, p.owner, p.landUse, p.area.toFixed(1), p.declaredName, STATUS_LABEL[p.status], p.note])),
   ];
   return rows.join("\r\n");
 }

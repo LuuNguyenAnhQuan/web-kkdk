@@ -27,26 +27,39 @@ function googleUrl(x, y, zoom) {
   return SATELLITE_URL.replace("{x}", x).replace("{y}", y).replace("{z}", zoom);
 }
 const cache = new Map();
-const MAX_CACHE = 192;
-export function retryFailedTiles() {
-  for (const [key, image] of cache) if (image.complete && !image.naturalWidth) cache.delete(key);
-}
+const MAX_CACHE = 320;
+const RETRY_MS = 5000; // ô tải lỗi thì lần vẽ sau 5 giây thử lại
+const keyOf = (x, y, zoom, release) => JSON.stringify([release ? "esri" : "google", release?.id, release?.template, zoom, x, y]);
+const ready = (image) => !!image?.complete && image.naturalWidth > 0;
 function tileImage(x, y, zoom, redraw, onError, release) {
-  const key = JSON.stringify([release ? "esri" : "google", release?.id, release?.template, zoom, x, y]);
-  if (cache.has(key)) return cache.get(key);
+  const key = keyOf(x, y, zoom, release), old = cache.get(key);
+  if (old && !(old.failed && Date.now() - old.failed > RETRY_MS)) {
+    cache.delete(key); cache.set(key, old); // ô vừa dùng xếp xuống cuối để không bị bỏ trước
+    return old;
+  }
+  cache.delete(key);
   const image = new Image();
   image.referrerPolicy = TILES_KEY && !release ? "strict-origin-when-cross-origin" : "no-referrer"; // khoá giới hạn theo địa chỉ web
   if (!release) image.crossOrigin = "anonymous"; // máy chủ Esri không phải ô nào cũng gửi CORS
   image.onload = redraw;
-  image.onerror = onError;
+  image.onerror = () => { image.failed = Date.now(); onError(); };
   cache.set(key, image);
   if (cache.size > MAX_CACHE) cache.delete(cache.keys().next().value);
   image.src = release ? tileUrl(release, x, y, zoom) : googleUrl(x, y, zoom);
   return image;
 }
 
-// Vẽ ảnh ở hệ VN2000 bằng hai tam giác mỗi ô nhỏ, giữ xoay và biến dạng chiếu.
-function drawTriangle(ctx, image, source, target) {
+// Ô chưa tải xong thì mượn phần ảnh tương ứng của ô lớn hơn đã có, để lúc phóng to không bị đen.
+function standIn(x, y, zoom, release) {
+  for (let up = 1; up <= 5 && up <= zoom; up++) {
+    const image = cache.get(keyOf(x >> up, y >> up, zoom - up, release)), size = 256 / 2 ** up;
+    if (ready(image)) return { image, crop: [(x % 2 ** up) * size, (y % 2 ** up) * size, size] };
+  }
+  return null;
+}
+
+// Vẽ ảnh ở hệ VN2000 bằng hai tam giác mỗi ô nhỏ, giữ xoay và biến dạng chiếu. crop: phần ảnh lấy ra (trái, trên, cạnh).
+function drawTriangle(ctx, image, crop, source, target) {
   const [a, b, c] = source;
   const [p, q, r] = target;
   const u = b[0]-a[0], v = b[1]-a[1], w = c[0]-a[0], t = c[1]-a[1];
@@ -66,7 +79,8 @@ function drawTriangle(ctx, image, source, target) {
   ctx.moveTo(...pp); ctx.lineTo(...qq); ctx.lineTo(...rr); ctx.closePath();
   ctx.clip();
   ctx.transform(gx, gy, hx, hy, p[0]-gx*a[0]-hx*a[1], p[1]-gy*a[0]-hy*a[1]);
-  ctx.drawImage(image, -1, -1, 258, 258); // tràn 1 điểm ảnh để mép hai ô ảnh chồng lên nhau
+  if (crop) ctx.drawImage(image, crop[0], crop[1], crop[2], crop[2], -1, -1, 258, 258);
+  else ctx.drawImage(image, -1, -1, 258, 258); // tràn 1 điểm ảnh để mép hai ô ảnh chồng lên nhau
   ctx.restore();
 }
 
@@ -94,9 +108,12 @@ export function drawSatellite(ctx, width, height, meridian, opacity, screenToMet
   }
   ctx.save();
   ctx.globalAlpha = opacity;
+  let waiting = false;
   for (let y=y0;y<=y1;y++) for (let x=x0;x<=x1;x++) {
-    const image = tileImage(x,y,zoom,redraw,onError,release);
-    if (!image.complete || !image.naturalWidth) continue;
+    const tile = tileImage(x,y,zoom,redraw,onError,release);
+    if (!ready(tile) && !tile.failed) waiting = true;
+    const { image, crop } = ready(tile) ? { image: tile, crop: null } : standIn(x,y,zoom,release) ?? {};
+    if (!image) continue;
     const subdivisions = zoom >= 15 ? 1 : 4;
     const step = 256 / subdivisions;
     const project = (i,j) => metersToScreen(...wgs84ToVn2000(...pixelToWgs84(x*256+i,y*256+j,zoom),meridian));
@@ -104,9 +121,16 @@ export function drawSatellite(ctx, width, height, meridian, opacity, screenToMet
       const a=[i,j], b=[i+step,j], c=[i,j+step], d=[i+step,j+step];
       const p=project(...a), q=project(...b), r=project(...c), s=project(...d);
       if (![...p,...q,...r,...s].every(Number.isFinite)) continue;
-      drawTriangle(ctx,image,[a,b,c],[p,q,r]);
-      drawTriangle(ctx,image,[b,d,c],[q,s,r]);
+      drawTriangle(ctx,image,crop,[a,b,c],[p,q,r]);
+      drawTriangle(ctx,image,crop,[b,d,c],[q,s,r]);
     }
   }
   ctx.restore();
+  if (waiting || release) return;
+  // Phần đang xem đã đủ ảnh: tải trước một vòng ô xung quanh và các ô của mức thu nhỏ kế tiếp.
+  const last = 2 ** zoom - 1, quiet = () => {};
+  for (let y=Math.max(0,y0-1);y<=Math.min(last,y1+1);y++) for (let x=Math.max(0,x0-1);x<=Math.min(last,x1+1);x++) {
+    if (x<x0||x>x1||y<y0||y>y1) tileImage(x,y,zoom,redraw,quiet,release);
+    if (zoom > 0) tileImage(x>>1,y>>1,zoom-1,redraw,quiet,release);
+  }
 }

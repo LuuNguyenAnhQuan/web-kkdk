@@ -7,6 +7,7 @@ import { readGtp } from "./kkdk/gtp.js";
 import { buildParcels } from "./kkdk/thua.js";
 import { ghepGtp } from "./kkdk/ghep.js";
 import { attachGeometry, labelLevels, readOwnerLabels } from "./kkdk/nhanquychu.js";
+import { blankDoc } from "./survey-dgn";
 import type { Point } from "../data/sample";
 
 export type Ring = Point[];
@@ -19,13 +20,15 @@ export type GeoLine = { level: number; pts: Ring; closed: boolean };
 
 // Phần tử DGN đủ thông tin để vẽ như V8i: màu, kiểu nét, lực nét, chữ đúng cỡ và góc xoay.
 export type DgnElement = {
-  level: number; pts: Ring | null; closed: boolean; text?: string;
+  level: number; order?: number; pts: Ring | null; closed: boolean; text?: string;
   origin?: Point; h?: number; len?: number; rot?: number;
   style: number; weight: number; color: number; effectiveSymbology?: { style: number; weight: number; color: number };
-  linePattern?: { parts?: { offset: number; strokes: unknown[] }[] } | null;
+  linePattern?: { parts: unknown[]; symbols: unknown[] } | null; // kiểu nét riêng, xem tools/tao-kieu-net.mjs
+  styleScale?: number; styleShift?: number; // tỷ lệ, khoảng dời kiểu nét của riêng đối tượng
+  fill?: number; inChain?: boolean;
 };
 export type DgnDoc = {
-  elements: DgnElement[]; levels: GeoLevel[]; palette: string[] | null;
+  elements: DgnElement[]; extras: DgnElement[]; levels: GeoLevel[]; palette: string[] | null;
   uorPerMaster: number; goxUor: number; goyUor: number;
   bounds: { minX: number; minY: number; maxX: number; maxY: number };
 };
@@ -36,13 +39,14 @@ export type Drawing = { doc: DgnDoc; byLevel: Map<number, DgnElement[]> };
 let catalog: Promise<unknown> | null = null;
 const loadCatalog = () => (catalog ??= fetch("/linestyles.json").then((r) => (r.ok ? r.json() : null)).catch(() => null).then((c) => { if (!c) catalog = null; return c; }));
 
-// Đọc DGN: doc giữ nguyên như file để dựng thửa, drawing có thêm cell dùng chung để vẽ.
+// Đọc DGN: doc giữ nguyên như file để dựng thửa, drawing có thêm cung tròn, chuỗi ghép và cell dùng chung để vẽ.
 async function readDgn(bytes: Uint8Array): Promise<{ doc: DgnDoc; drawing: Drawing }> {
   const styles = await loadCatalog();
   const doc = await parseDgn(bytes, styles as null) as unknown as DgnDoc;
   const cells = await readSharedCells(bytes, styles) as unknown as DgnElement[];
   const byLevel = new Map<number, DgnElement[]>();
-  for (const list of [doc.elements, cells]) for (const e of list) {
+  for (const list of [doc.elements, doc.extras, cells]) for (const e of list) {
+    if (e.inChain) continue; // đã nối vào chuỗi trong extras
     const level = byLevel.get(e.level);
     if (level) level.push(e); else byLevel.set(e.level, [e]);
   }
@@ -50,6 +54,7 @@ async function readDgn(bytes: Uint8Array): Promise<{ doc: DgnDoc; drawing: Drawi
 }
 
 export type SheetGeo = {
+  blank?: boolean; // tờ phun điểm nối vẽ, chưa có thửa
   sheetNo: string;
   maXa: string;
   tenXa: string;
@@ -81,6 +86,29 @@ function loadSqlJs(): Promise<void> {
   }));
 }
 
+type Gtp = { thua: unknown[]; meta: Record<string, string> };
+async function openGtp(bytes: Uint8Array): Promise<Gtp> {
+  await loadSqlJs();
+  const init = (window as unknown as { initSqlJs: (c: unknown) => Promise<unknown> }).initSqlJs;
+  return readGtp(bytes, () => init({ locateFile: (f: string) => `/vendor/${f}` })) as Promise<Gtp>;
+}
+// Mã xã, tên xã ghi trong GTP, để điền sẵn vào hộp nạp tờ.
+export async function readGtpInfo(bytes: Uint8Array) {
+  const { meta } = await openGtp(bytes);
+  return { maXa: String(meta.MaXa ?? "").trim(), tenXa: String(meta.TenXa ?? "").trim() };
+}
+
+// Tờ phun điểm nối vẽ: bản sao của tờ trống mẫu, chưa có thửa. Điểm đo và nét vẽ nằm ở lớp riêng.
+export async function blankGeo(key: string, name: string, dgn: Uint8Array | null): Promise<SheetGeo> {
+  const empty = blankDoc() as unknown as DgnDoc;
+  const { doc, drawing } = dgn ? await readDgn(dgn) : { doc: empty, drawing: { doc: empty, byLevel: new Map() } };
+  return {
+    blank: true, sheetNo: key.slice(key.lastIndexOf("-") + 1), maXa: key, tenXa: name, labelLevel: 0,
+    upm: doc.uorPerMaster, gox: doc.goxUor, goy: doc.goyUor, rings: new Map(), rows: [], baseNos: [], bounds: [0, 0, 1, 1],
+    levels: doc.levels, lines: [], warnings: [], dgn: dgn ?? new Uint8Array(), drawing,
+  };
+}
+
 export type LoadOptions = { maXa?: string; tenXa?: string; labelLevel?: number };
 
 // Đọc DGN và GTP (nếu có) thành dữ liệu bản đồ. Ném lỗi tiếng Việt khi file sai.
@@ -88,12 +116,10 @@ export async function loadSheetGeo(dgn: Uint8Array, gtpBytes: Uint8Array | null,
   const { doc, drawing } = await readDgn(dgn);
   const warnings: string[] = [];
 
-  let gtp: { thua: unknown[]; meta: Record<string, string> } | null = null;
+  let gtp: Gtp | null = null;
   if (gtpBytes) {
     try {
-      await loadSqlJs();
-      const init = (window as unknown as { initSqlJs: (c: unknown) => Promise<unknown> }).initSqlJs;
-      gtp = await readGtp(gtpBytes, () => init({ locateFile: (f: string) => `/vendor/${f}` }));
+      gtp = await openGtp(gtpBytes);
     } catch (e) {
       warnings.push(`Không đọc được GTP: ${e instanceof Error ? e.message : String(e)}.`);
     }

@@ -48,7 +48,7 @@ export function ConvertDialog({ geo, parcels, reviewer, unsaved, meridian, onMer
   function props(p: Parcel): Record<string, string | number> {
     return {
       "Tờ": geo!.sheetNo, "Thửa": p.no, "Chủ sử dụng": p.owner, "Loại đất": p.landUse, "Diện tích (m²)": Number(p.area.toFixed(1)),
-      "Địa chỉ": p.address, "Loại cấp": REG_LABEL[p.regType], "Trạng thái": STATUS_LABEL[p.status], "Người kê khai": p.declaredBy,
+      "Địa chỉ": p.address, "Loại cấp": REG_LABEL[p.regType], "Trạng thái": STATUS_LABEL[p.status], "Người kê khai": p.declaredName,
       ...(personal ? { "Số định danh": p.ownerId, "Điện thoại": p.phone } : {}),
     };
   }
@@ -88,7 +88,7 @@ export function ConvertDialog({ geo, parcels, reviewer, unsaved, meridian, onMer
   }
 
   const dgnToDxf = (file: File) => run(async () => {
-    const { shapes, texts } = fromDgn(await parseDgn(new Uint8Array(await file.arrayBuffer()), null));
+    const { shapes, texts } = fromDgn(await parseDgn(new Uint8Array(await file.arrayBuffer()), null) as unknown as Parameters<typeof fromDgn>[0]);
     if (!shapes.length && !texts.length) throw new Error("File DGN không có đường nét hay chữ.");
     downloadFile(file.name.replace(/\.dgn$/i, "") + ".dxf", toDxf(shapes, texts), "application/dxf");
     return `Đã chuyển ${file.name}: ${shapes.length} đường, ${texts.length} chữ.`;

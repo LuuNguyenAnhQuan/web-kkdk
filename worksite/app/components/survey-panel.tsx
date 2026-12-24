@@ -1,19 +1,28 @@
 "use client";
 
-// Điểm mia đi đo về: hộp chọn file, và mục "Điểm mia" ở đầu cột phân lớp.
+// Điểm mia đi đo về: mục "Điểm mia" ở đầu cột phân lớp.
 import { useState } from "react";
-import { errorText } from "../lib/api";
-import { readSurvey, type SurveyFile } from "../lib/survey";
+import type { SurveyGroup } from "../lib/survey";
+import type { SurveyShow } from "../lib/survey-dgn";
 import type { StoredSurvey } from "../lib/work-data";
+import { notify } from "./toast";
 
 type BoxProps = {
   files: StoredSurvey[]; shown: Set<number>;
   canRemove: (file: StoredSurvey) => boolean;
   onToggle: (id: number, on: boolean) => void; onLook: (id: number) => void; onRemove: (file: StoredSurvey) => void;
+  show: SurveyShow; onShow: (show: SurveyShow) => void;
+  hasPoints: boolean; groups: SurveyGroup[]; off: Set<string>; onGroup: (keys: string[], on: boolean) => void;
+  onFind: (name: string) => boolean;
 };
 
-export function SurveyBox({ files, shown, canRemove, onToggle, onLook, onRemove }: BoxProps) {
+const LABELS: ["name" | "height" | "code", string][] = [["name", "Số hiệu"], ["height", "Độ cao"], ["code", "Mã"]];
+const SIZES = [0.2, 0.3, 0.5, 1, 1.5, 2];
+
+export function SurveyBox({ files, shown, canRemove, onToggle, onLook, onRemove, show, onShow, hasPoints, groups, off, onGroup, onFind }: BoxProps) {
+  const [name, setName] = useState("");
   if (!files.length) return null;
+  const keys = groups.map((g) => g.key);
   return (
     <details className="ov-box" open>
       <summary className="grp">Điểm mia</summary>
@@ -26,36 +35,33 @@ export function SurveyBox({ files, shown, canRemove, onToggle, onLook, onRemove 
           {canRemove(f) && <button type="button" title="Gỡ file điểm khỏi tờ" aria-label={`Gỡ file điểm ${f.name}`} onClick={() => onRemove(f)}>✕</button>}
         </div>
       ))}
+      {hasPoints && <>
+        <div className="sv-show">
+          {LABELS.map(([key, label]) => <button key={key} type="button" aria-pressed={show[key]} onClick={() => onShow({ ...show, [key]: !show[key] })}>{label}</button>)}
+          <select value={show.size} aria-label="Cỡ chữ điểm đo" title="Cỡ chữ và dấu cộng, tính bằng mét ngoài thực địa. V8i phun cỡ 0,5 m" onChange={(e) => onShow({ ...show, size: Number(e.target.value) })}>
+            {SIZES.map((s) => <option key={s} value={s}>{String(s).replace(".", ",")} m</option>)}
+          </select>
+        </div>
+        <form className="sv-show" onSubmit={(e) => { e.preventDefault(); if (name.trim() && !onFind(name.trim())) notify(`Không có điểm ${name.trim()} trong các điểm đang hiện.`); }}>
+          <input value={name} aria-label="Tìm điểm theo số hiệu" placeholder="Tìm số hiệu, ví dụ nha13" onChange={(e) => setName(e.target.value)} />
+          <button type="submit">Tìm</button>
+        </form>
+        {groups.length > 1 && (
+          <details className="sv-groups">
+            <summary>Lọc điểm{off.size ? `, đang ẩn ${groups.filter((g) => off.has(g.key)).length} nhóm` : ""}</summary>
+            <div className="sv-show">
+              <button type="button" onClick={() => onGroup(keys, true)}>Hiện hết</button>
+              <button type="button" onClick={() => onGroup(keys, false)}>Ẩn hết</button>
+            </div>
+            {groups.map((g) => (
+              <label key={g.key} className="lv has">
+                <input type="checkbox" checked={!off.has(g.key)} onChange={(e) => onGroup([g.key], e.target.checked)} />
+                <span>{g.label}</span><span className="cnt">{g.count}</span>
+              </label>
+            ))}
+          </details>
+        )}
+      </>}
     </details>
-  );
-}
-
-// onAdd lưu từng file lên máy chủ và trả về lỗi (nếu có).
-export function SurveyForm({ onAdd, onDone }: { onAdd: (files: SurveyFile[]) => Promise<string[]>; onDone: (text: string, bad: boolean) => void }) {
-  const [busy, setBusy] = useState(false);
-  async function read(list: File[]) {
-    setBusy(true);
-    const files: SurveyFile[] = [], failed: string[] = [];
-    for (const file of list) {
-      try { files.push(await readSurvey(file.name, new Uint8Array(await file.arrayBuffer()))); }
-      catch (e) { failed.push(`${file.name}: ${errorText(e)}`); }
-    }
-    const unsaved = files.length ? await onAdd(files) : [];
-    setBusy(false);
-    const sum = (pick: (f: SurveyFile) => number) => files.reduce((n, f) => n + pick(f), 0), skipped = sum((f) => f.skipped);
-    onDone([
-      files.length > unsaved.length ? `Đã nạp ${files.length - unsaved.length} file điểm mia${unsaved.length ? "" : `, ${sum((f) => f.points.length)} điểm`}.` : "Chưa nạp được điểm nào.",
-      skipped ? `Bỏ qua ${skipped} dòng không có toạ độ đúng.` : "",
-      failed.length ? `Không đọc được: ${failed.join("; ")}` : "",
-      unsaved.length ? `Không lưu được: ${unsaved.join("; ")}` : "",
-    ].filter(Boolean).join(" "), failed.length + unsaved.length > 0);
-  }
-  return (
-    <>
-      <p className="muted">Mỗi dòng gồm tên điểm, X, Y, độ cao, mã. Nhận file CSV, TXT và Excel (.xlsx), toạ độ VN-2000 cùng kinh tuyến trục với tờ bản đồ. File được lưu theo tờ đang mở, mọi người mở tờ này đều dùng được.</p>
-      <label>{busy ? "Đang nạp..." : "Chọn file điểm mia"}
-        <input type="file" accept=".csv,.txt,.asc,.xlsx,.xls" multiple disabled={busy} onChange={(e) => { const list = [...(e.target.files ?? [])]; e.target.value = ""; if (list.length) read(list); }} />
-      </label>
-    </>
   );
 }

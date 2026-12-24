@@ -3,8 +3,10 @@
 import { useRef, useState } from "react";
 import { STATUS_LABEL, type Account, type Parcel } from "../data/sample";
 import { errorText } from "../lib/api";
+import { fileDay } from "../lib/file-day";
 import { buildReportCsv, downloadCsv, summarizeByUser } from "../lib/report";
 import type { WorkData } from "../lib/work-data";
+import { FoldButton } from "./fold-button";
 import { ReasonPicker } from "./reason-picker";
 import { notify } from "./toast";
 
@@ -19,13 +21,16 @@ type Props = {
   onSelect: (no: number) => void;
   onMessage: (text: string, bad?: boolean) => void;
   onClose: () => void;
+  folded: boolean;
+  onFold: () => void;
+  onReport: () => void; // mở báo cáo công việc dạng bảng
   changesList: React.ReactNode; // danh sách tách, gộp, nét vẽ
 };
 
 type Tab = "queue" | "changes" | "summary";
 
 // Bảng của người kiểm duyệt: hàng chờ duyệt, tổng hợp việc người nhập, xuất báo cáo.
-export function ReviewBoard({ reviewer, accounts, data, selectedNo, onSelect, onMessage, onClose, changesList }: Props) {
+export function ReviewBoard({ reviewer, accounts, data, selectedNo, onSelect, onMessage, onClose, folded, onFold, onReport, changesList }: Props) {
   const { parcels, log, changes, drawings } = data;
   const [tab, setTab] = useState<Tab>("queue");
   const [notes, setNotes] = useState<Record<number, string>>({});
@@ -65,8 +70,7 @@ export function ReviewBoard({ reviewer, accounts, data, selectedNo, onSelect, on
   }
 
   function exportReport() {
-    const day = new Date().toISOString().slice(0, 10);
-    downloadCsv(`bao_cao_to${data.sheetNo}_${day}.csv`, buildReportCsv(accounts, live, log, reviewer, data.sheetNo));
+    downloadCsv(`bao_cao_to${data.sheetNo}_${fileDay()}.csv`, buildReportCsv(accounts, live, log, reviewer, data.sheetNo));
     onMessage("Đã xuất báo cáo tóm tắt (CSV).");
   }
 
@@ -78,11 +82,19 @@ export function ReviewBoard({ reviewer, accounts, data, selectedNo, onSelect, on
   ];
 
   return (
-    <aside className="board">
+    <aside className={`board${folded ? " folded" : ""}`}>
       <div className="changes-head">
         <strong>Bảng duyệt</strong>
+        <FoldButton name="bảng duyệt" toward="left" folded={folded} onClick={onFold} />
         <button type="button" onClick={onClose} aria-label="Đóng bảng duyệt" title="Đóng">✕</button>
       </div>
+
+      {folded && (
+        <button type="button" className="board-strip" onClick={onFold} title="Kéo ra bảng duyệt">
+          <span>Bảng duyệt</span>
+          {queue.length + waitingChanges > 0 && <b title="Số thửa và biến động chờ duyệt">{queue.length + waitingChanges}</b>}
+        </button>
+      )}
 
       <div className="board-progress" title={`${declared}/${live.length} thửa đã kê khai`}>
         <div className="board-progress-top"><span>Tiến độ kê khai</span><b>{percent}%</b></div>
@@ -111,7 +123,7 @@ export function ReviewBoard({ reviewer, accounts, data, selectedNo, onSelect, on
             <div key={p.no} className={`queue-item${p.no === selectedNo ? " sel" : ""}`} onClick={() => onSelect(p.no)}>
               <div className="change-top">
                 <strong>Thửa {p.no}</strong>
-                <span className="muted small">{p.declaredBy}</span>
+                <span className="muted small">{p.declaredName}</span>
               </div>
               <div className="queue-info">{p.owner || "Chưa có tên chủ"} · {p.landUse || "?"} · {p.area.toFixed(1)} m²</div>
               <div className="queue-actions" onClick={(e) => e.stopPropagation()}>
@@ -136,7 +148,8 @@ export function ReviewBoard({ reviewer, accounts, data, selectedNo, onSelect, on
       {tab === "summary" && (
         <div className="board-body">
           <div className="board-actions">
-            <button type="button" onClick={exportReport}>Xuất báo cáo (CSV)</button>
+            <button type="button" className="primary" onClick={onReport}>Báo cáo công việc</button>
+            <button type="button" onClick={exportReport}>Xuất tóm tắt (CSV)</button>
           </div>
           {rows.map((r) => (
             <div key={r.username} className="user-card">

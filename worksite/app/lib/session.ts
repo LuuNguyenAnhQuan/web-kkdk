@@ -32,9 +32,9 @@ export function useAccounts() {
   return { accounts, reload, ready };
 }
 
-// Trả về tài khoản đang đăng nhập nếu đúng vai trò của trang.
+// Trả về tài khoản đang đăng nhập nếu đúng vai trò của trang. Không nêu vai trò thì ai đăng nhập cũng vào được.
 // Chưa đăng nhập thì về màn đăng nhập, sai vai trò thì về trang của vai trò đó.
-export function useSession(required: Role): Account | null {
+export function useSession(required?: Role): Account | null {
   const router = useRouter();
   const [account, setAccount] = useState<Account | null | undefined>(undefined);
 
@@ -47,8 +47,8 @@ export function useSession(required: Role): Account | null {
   useEffect(() => {
     if (account === undefined) return;
     if (!account) router.replace("/");
-    else if (account.role !== required) router.replace(ROLE_HOME[account.role]);
+    else if (required && account.role !== required) router.replace(ROLE_HOME[account.role]);
   }, [account, required, router]);
 
-  return account && account.role === required ? account : null;
+  return account && (!required || account.role === required) ? account : null;
 }

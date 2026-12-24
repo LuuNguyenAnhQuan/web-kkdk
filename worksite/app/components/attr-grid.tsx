@@ -3,6 +3,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { REG_LABEL, STATUS_LABEL, type Parcel, type RegType } from "../data/sample";
 import type { ParcelEdit } from "../lib/work-data";
+import { FoldButton } from "./fold-button";
 import { notify } from "./toast";
 
 type EditField = "owner" | "ownerId" | "phone" | "landUse" | "address";
@@ -33,7 +34,7 @@ type Props = {
 function cellsOf(p: Parcel, sheet: string, edit: ParcelEdit | undefined): string[] {
   const v = { ...p, ...edit };
   return [sheet, String(p.no), v.owner, v.ownerId, v.phone, v.landUse, p.area.toFixed(1), v.address,
-    v.regType === "moi" ? "✓" : "", v.regType === "doi" ? "✓" : "", p.declaredBy, p.source === "sua" ? "Đã sửa" : "Nhãn", STATUS_LABEL[p.status]];
+    v.regType === "moi" ? "✓" : "", v.regType === "doi" ? "✓" : "", p.declaredName, p.source === "sua" ? "Đã sửa" : "Nhãn", STATUS_LABEL[p.status]];
 }
 
 type RowProps = {
@@ -90,7 +91,7 @@ const GridRow = memo(function GridRow({ sheet, parcel: p, edit, selected, editin
       {cellInput("address")}
       {tick("moi")}
       {tick("doi")}
-      <td>{p.declaredBy}</td>
+      <td>{p.declaredName}</td>
       <td>{p.source === "sua" ? "Đã sửa" : "Nhãn"}</td>
       <td><span className={`chip s-${p.status}`}>{STATUS_LABEL[p.status]}</span></td>
     </tr>
@@ -161,9 +162,7 @@ export function AttrGrid(props: Props) {
   return (
     <section className={`attr${props.folded ? " folded" : ""}`}>
       <div className="attrbar">
-        <button type="button" className="fold" onClick={props.onFold} aria-expanded={!props.folded} aria-label={props.folded ? "Kéo ra bảng thuộc tính" : "Thu gọn bảng thuộc tính"}>
-          {props.folded ? "▲" : "▼"}
-        </button>
+        <FoldButton name="bảng thuộc tính" toward="down" folded={props.folded} onClick={props.onFold} />
         <strong>Dữ liệu thuộc tính</strong>
         <input value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) goToFirst(); }} placeholder="Tìm số thửa, chủ, số định danh, điện thoại" title="Enter để tới thửa" size={36} aria-label="Lọc thửa" />
         <button type="button" aria-pressed={filtering} onClick={() => setFiltering(!filtering)} title="Lọc theo từng cột">⏷ Lọc</button>

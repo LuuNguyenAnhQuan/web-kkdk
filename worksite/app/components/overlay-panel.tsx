@@ -1,7 +1,6 @@
 "use client";
 
-// Ốp bản đồ phụ như web-kkdk: hộp chọn file DGN, và mục "Bản đồ ốp" nằm đầu cột phân lớp.
-import { useState } from "react";
+// Ốp bản đồ phụ như web-kkdk: đọc file DGN trên máy, mục "Bản đồ ốp" ở khung trên của cột phân lớp, level của nó ở khung giữa.
 import { errorText } from "../lib/api";
 import { overlayLevels, setLevels, setLocked } from "../lib/kkdk/oplop.js";
 import { loadOverlay, type Overlay } from "../lib/sheet-geo";
@@ -44,42 +43,39 @@ export function OverlayBox({ value, onChange }: { value: Overlays; onChange: Cha
           <button type="button" title="Gỡ bản đồ ốp" aria-label={`Gỡ bản đồ ốp: ${o.name}`} onClick={() => onChange((old) => ({ ...old, files: old.files.filter((f) => f.name !== o.name) }))}>✕</button>
         </div>
       ))}
-      <details open>
-        <summary className="grp">Lớp của bản đồ ốp</summary>
-        {levelsOf(value).map(([level, name]) => (
-          <div key={level} className="lv has" title={`Level ${level}`}>
-            <input type="checkbox" checked={!value.hidden.has(level)} aria-label={name} onChange={(e) => { const on = e.target.checked; onChange((old) => switchLevels(old, [level], on)); }} />
-            <span>{name}</span>
-          </div>
-        ))}
-      </details>
     </details>
   );
 }
 
-// Hộp chọn file. Đọc xong thì đóng, lỗi từng file báo lên thanh trạng thái.
-export function OverlayForm({ hidden, onChange, onDone }: { hidden: Set<number>; onChange: Change; onDone: (text: string, bad: boolean) => void }) {
-  const [busy, setBusy] = useState("");
-  async function add(files: File[]) {
-    const failed: string[] = [];
-    let added = 0;
-    for (const file of files) {
-      setBusy(file.name);
-      try {
-        const overlay = await loadOverlay(file.name, new Uint8Array(await file.arrayBuffer()), hidden);
-        onChange((old) => ({ ...old, files: [...old.files.filter((f) => f.name !== file.name), overlay] }));
-        added++;
-      } catch (e) { failed.push(`${file.name}: ${errorText(e)}`); }
-    }
-    setBusy("");
-    onDone(`Đã ốp ${added} bản đồ.${failed.length ? ` Không đọc được: ${failed.join("; ")}` : ""}`, failed.length > 0);
-  }
+// Level của các bản đồ ốp, nằm trong khung cuộn cùng level của tờ đang mở.
+export function OverlayLevels({ value, onChange }: { value: Overlays; onChange: Change }) {
+  if (!value.files.length) return null;
   return (
-    <>
-      <p className="muted">File DGN chỉ đọc trên máy, không lưu lên máy chủ. Bảng lớp của bản đồ ốp nằm ở cột phải.</p>
-      <label>{busy ? `Đang đọc ${busy}...` : "Chọn file DGN"}
-        <input type="file" accept=".dgn" multiple disabled={!!busy} onChange={(e) => { const files = [...(e.target.files ?? [])]; e.target.value = ""; if (files.length) add(files); }} />
-      </label>
-    </>
+    <details className="ov-box" open>
+      <summary className="grp">Lớp của bản đồ ốp</summary>
+      {levelsOf(value).map(([level, name]) => (
+        <div key={level} className="lv has" title={`Level ${level}`}>
+          <input type="checkbox" checked={!value.hidden.has(level)} aria-label={name} onChange={(e) => { const on = e.target.checked; onChange((old) => switchLevels(old, [level], on)); }} />
+          <span>{name}</span>
+        </div>
+      ))}
+    </details>
   );
+}
+
+// Đọc các file DGN vừa chọn trên máy rồi ốp lên, trả về số bản đồ ốp được. say báo tiến độ và lỗi từng file lên thanh trạng thái.
+export async function addOverlays(files: File[], hidden: Set<number>, onChange: Change, say: (text: string, bad?: boolean) => void) {
+  const failed: string[] = [];
+  let added = 0;
+  for (const file of files) {
+    say(`Đang đọc ${file.name}...`);
+    await new Promise((r) => setTimeout(r, 30)); // để dòng trên kịp hiện, file lớn đọc lâu
+    try {
+      const overlay = await loadOverlay(file.name, new Uint8Array(await file.arrayBuffer()), hidden);
+      onChange((old) => ({ ...old, files: [...old.files.filter((f) => f.name !== file.name), overlay] }));
+      added++;
+    } catch (e) { failed.push(`${file.name}: ${errorText(e)}`); }
+  }
+  say(`Đã ốp ${added} bản đồ.${failed.length ? ` Không đọc được: ${failed.join("; ")}` : ""}`, failed.length > 0);
+  return added;
 }

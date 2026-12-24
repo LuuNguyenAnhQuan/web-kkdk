@@ -1,8 +1,10 @@
 "use client";
 
-// Cột "Lớp bản đồ" bên phải, giống web-kkdk: bản đồ ốp ở trên, danh sách level, các lớp phụ trợ.
+// Cột "Lớp bản đồ" bên phải, chia ba khung: tờ đang mở và bản đồ ốp ở trên, danh sách level ở giữa, lớp phụ trợ ở dưới.
+// Khung trên và dưới đứng yên, chỉ danh sách level cuộn.
 // Chuột phải trong cột để bật hoặc tắt tất cả level.
 import { useEffect, useState } from "react";
+import { FoldButton } from "./fold-button";
 
 export type Level = { id: number; name: string; count: number };
 
@@ -43,6 +45,7 @@ export function allLevels(levels: Level[]): Level[] {
 type MenuState = { x: number; y: number; items: [string, () => void][] } | null;
 
 type Props = {
+  sheet: { name: string; file: string } | null; // tờ đang mở
   levels: Level[]; // rỗng khi chưa mở tờ
   folded: boolean;
   onFold: () => void;
@@ -54,10 +57,11 @@ type Props = {
   onAllOverlay: (on: boolean) => void;
   options: MapOptions;
   onOption: (key: keyof MapOptions, on: boolean) => void;
-  overlayBox: React.ReactNode;
+  overlayBox: React.ReactNode; // điểm mia và bản đồ ốp
+  overlayLevels: React.ReactNode; // null khi không ốp bản đồ nào
 };
 
-export function LayersPanel({ levels, folded, onFold, hidden, activeLevel, onToggle, onAll, onActive, onAllOverlay, options, onOption, overlayBox }: Props) {
+export function LayersPanel({ sheet, levels, folded, onFold, hidden, activeLevel, onToggle, onAll, onActive, onAllOverlay, options, onOption, overlayBox, overlayLevels }: Props) {
   const [menu, setMenu] = useState<MenuState>(null);
   useEffect(() => {
     if (!menu) return;
@@ -82,13 +86,21 @@ export function LayersPanel({ levels, folded, onFold, hidden, activeLevel, onTog
 
   return (
     <aside className={`layers${folded ? " folded" : ""}`} onContextMenu={openMenu}>
-      <button type="button" className="fold" onClick={onFold} aria-expanded={!folded} aria-label={folded ? "Kéo ra bảng phân lớp" : "Thu gọn bảng phân lớp"}>
-        {folded ? "◀" : "▶"}
-      </button>
+      <FoldButton name="bảng phân lớp" toward="right" folded={folded} onClick={onFold} />
       <h3>Lớp bản đồ</h3>
-      {overlayBox}
+      <section className="layers-top" aria-label="Bản đồ đang bật">
+        <div className="grp">Bản đồ đang mở</div>
+        <div className={`sheet-now${sheet ? "" : " none"}`} title={sheet?.file}>
+          <strong>{sheet?.name ?? "Chưa mở tờ nào"}</strong>
+          {sheet && <span>{sheet.file}</span>}
+        </div>
+        {overlayBox}
+      </section>
 
       <div className="grp" title="Chuột phải để bật hoặc tắt tất cả level">Level</div>
+      <section className="layers-list" aria-label="Danh sách level">
+      {overlayLevels}
+      {overlayLevels && <div className="grp">Lớp của tờ đang mở</div>}
       {levels.length === 0 && <div className="lv"><span>Chưa mở tờ nào</span></div>}
       {levels.map((lv) => (
         <div
@@ -102,7 +114,9 @@ export function LayersPanel({ levels, folded, onFold, hidden, activeLevel, onTog
           {lv.count > 0 && <span className="cnt">{lv.count}</span>}
         </div>
       ))}
+      </section>
 
+      <section className="layers-extra" aria-label="Lớp phụ trợ">
       <div className="grp">Phụ trợ</div>
       {(Object.keys(OPTION_LABEL) as (keyof MapOptions)[]).map((key) => (
         <div key={key} className="lv has">
@@ -110,6 +124,7 @@ export function LayersPanel({ levels, folded, onFold, hidden, activeLevel, onTog
           <span>{OPTION_LABEL[key]}</span>
         </div>
       ))}
+      </section>
 
       {menu && (
         <div className="ctx" role="menu" style={{ left: menu.x, top: menu.y }}>

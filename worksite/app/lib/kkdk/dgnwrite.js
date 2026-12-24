@@ -13,9 +13,9 @@ const FREE = 0xffffffff;
 const FATSEC = 0xfffffffd;
 const MAX_TEXTS = 3000; // số dòng chữ tối đa một lần (mỗi dòng là một phần tử Text)
 const LINE_STEP = 1.5; // khoảng cách dòng, tính theo chiều cao chữ
-const GH_MAXID = 296; // vị trí u64 "ID lớn nhất đã dùng" trong Dgn~H (đã giải nén; đúng ở DC99/DC90/DC106)
+export const GH_MAXID = 296; // vị trí u64 "ID lớn nhất đã dùng" trong Dgn~H (đã giải nén; đúng ở DC99/DC90/DC106)
 const HEAD = 174; // số byte tiêu đề phần tử Text trước phần chữ
-const GH_NODE = 316; // vị trí u32 "số hiệu Text Node tiếp theo" trong Dgn~H (đúng ở DC99/DC90/DC106)
+export const GH_NODE = 316; // vị trí u32 "số hiệu Text Node tiếp theo" trong Dgn~H (đúng ở DC99/DC90/DC106)
 const NODE_PITCH = 1.2942; // khoảng cách dòng trong Text Node đo từ file mẫu, theo chiều cao chữ
 export const MAX_NODES = 3000; // số Text Node tối đa một lần (đã mở trong MicroStation tới 985)
 
@@ -25,8 +25,8 @@ async function pipe(bytes, stream) {
   w.close().catch(() => {});
   return new Uint8Array(await new Response(stream.readable).arrayBuffer());
 }
-const inflate = (b) => pipe(b, new DecompressionStream("deflate"));
-const deflate = (b) => pipe(b, new CompressionStream("deflate"));
+export const inflate = (b) => pipe(b, new DecompressionStream("deflate"));
+export const deflate = (b) => pipe(b, new CompressionStream("deflate"));
 
 // Giải nén zlib có vài byte thừa phía sau (Dgn~H): trả về nội dung và phần thừa để ghi lại y nguyên.
 async function inflateTail(b) {
@@ -36,6 +36,38 @@ async function inflateTail(b) {
     } catch { /* còn byte thừa: bỏ thêm 1 byte */ }
   }
   throw new Error("Không giải nén được Dgn~H.");
+}
+
+// Các trang đồ hoạ của model, theo thứ tự.
+export function graphicPages(cfb) {
+  const pages = cfb.tree
+    .filter((n) => /^Root Entry\/Dgn-Md\/[^/]+\/Dgn\^G\/\$\d+$/.test(n.fullPath) && n.objType === 2)
+    .sort((a, b) => Number(a.name.slice(1)) - Number(b.name.slice(1)));
+  if (new Set(pages.map((n) => n.fullPath.split("/")[2])).size !== 1) throw new Error("File có nhiều model: chưa hỗ trợ.");
+  return pages;
+}
+export const pageCount = (n) => new DataView(n.data.buffer, n.data.byteOffset).getUint32(0, true); // số phần tử của trang
+
+// Trang mới: giữ loại trang và phần dự trữ, cộng thêm số phần tử.
+export function packPage(page, packed, added) {
+  const out = new Uint8Array(16 + packed.length);
+  out.set(page.data.subarray(0, 16));
+  new DataView(out.buffer).setUint32(0, pageCount(page) + added, true);
+  out.set(packed, 16);
+  return out;
+}
+
+// Dgn~H giữ ID lớn nhất và số hiệu Text Node tiếp theo của file.
+export async function openHeader(cfb) {
+  const path = "Root Entry/Dgn~H", node = cfb.byPath.get(path);
+  if (!node?.data || node.data[20] !== 0x78) throw new Error("Không đọc được Dgn~H (ID lớn nhất của file).");
+  const { data, tail } = await inflateTail(node.data.subarray(20));
+  return { path, start: node.data.subarray(0, 20), data, tail, view: new DataView(data.buffer, data.byteOffset, data.byteLength) };
+}
+export async function packHeader({ start, data, tail }) {
+  const z = await deflate(data), out = new Uint8Array(20 + z.length + tail.length);
+  out.set(start); out.set(z, 20); out.set(tail, 20 + z.length);
+  return out;
 }
 
 // ---- 1. Thay nội dung một luồng trong OLE2 -------------------------------------------------
@@ -276,7 +308,7 @@ async function scanPages(pages) {
 }
 
 // Dòng con của Text Node: phần đầu + chữ + đệm chẵn byte + thuộc tính kèm của dòng mẫu.
-function buildChild(child, o) {
+export function buildChild(child, o) {
   const plain = buildText(child, o);
   const attr = (plain.length - 4) / 2;
   const out = new Uint8Array(plain.length + child.link.length);
@@ -289,7 +321,7 @@ function buildChild(child, o) {
 }
 
 // Đầu Text Node: số dòng @108, số hiệu @112, vùng bao @60/@84, cỡ chữ @132/@140, tâm khối @156/@164.
-function buildNodeHead(node, kids, o) {
+export function buildNodeHead(node, kids, o) {
   const out = node.head.slice();
   const v = new DataView(out.buffer);
   v.setUint32(16, o.level, true);
@@ -496,18 +528,10 @@ async function appendElements(orig, opts, amount, build) {
   if (!Number.isInteger(opts?.level) || opts.level < 1 || opts.level > 63) throw new Error("Chỉ đặt nhãn được vào level 1-63.");
   if (amount === 0) throw new Error("Không có nhãn nào để ghi.");
   const cfb = readCfb(raw);
-  const pages = cfb.tree
-    .filter((n) => /^Root Entry\/Dgn-Md\/[^/]+\/Dgn\^G\/\$\d+$/.test(n.fullPath) && n.objType === 2)
-    .sort((a, b) => Number(a.name.slice(1)) - Number(b.name.slice(1)));
-  if (new Set(pages.map((n) => n.fullPath.split("/")[2])).size !== 1) throw new Error("File có nhiều model: chưa hỗ trợ.");
-  const count = (n) => new DataView(n.data.buffer, n.data.byteOffset).getUint32(0, true);
-  const last = pages.filter((n) => n.size > 16 && count(n) > 0).pop();
+  const pages = graphicPages(cfb);
+  const last = pages.filter((n) => n.size > 16 && pageCount(n) > 0).pop();
   if (!last) throw new Error("Không có trang đồ hoạ nào có dữ liệu.");
-  const hPath = "Root Entry/Dgn~H";
-  const hNode = cfb.byPath.get(hPath);
-  if (!hNode?.data || hNode.data[20] !== 0x78) throw new Error("Không đọc được Dgn~H (ID lớn nhất của file).");
-  const { data: gh, tail } = await inflateTail(hNode.data.subarray(20));
-  const ghv = new DataView(gh.buffer, gh.byteOffset, gh.byteLength);
+  const header = await openHeader(cfb), ghv = header.view;
   const fileMaxId = Number(ghv.getBigUint64(GH_MAXID, true));
 
   const { maxId, maxNode, tpl, node, ratio } = await scanPages(pages);
@@ -526,20 +550,11 @@ async function appendElements(orig, opts, amount, build) {
   let pos = old.length;
   for (const p of parts) { body.set(p, pos); pos += p.length; }
 
-  const z = await deflate(body);
-  const page = new Uint8Array(16 + z.length);
-  page.set(last.data.subarray(0, 16)); // giữ nguyên loại trang và phần dự trữ
-  new DataView(page.buffer).setUint32(0, count(last) + parts.length, true);
-  page.set(z, 16);
+  const page = packPage(last, await deflate(body), parts.length);
 
   ghv.setBigUint64(GH_MAXID, BigInt(firstId + parts.length - 1), true);
   if (nextNode) ghv.setUint32(GH_NODE, nextNode, true);
-  const hz = await deflate(gh);
-  const head = new Uint8Array(20 + hz.length + tail.length);
-  head.set(hNode.data.subarray(0, 20));
-  head.set(hz, 20);
-  head.set(tail, 20 + hz.length);
-  const bytes = replaceSmallStream(replaceStream(raw, last.fullPath, page), hPath, head);
+  const bytes = replaceSmallStream(replaceStream(raw, last.fullPath, page), header.path, await packHeader(header));
   return { bytes, firstId, page: last.name };
 }
 
@@ -631,7 +646,7 @@ function readBoundaries(d, page) {
   return list;
 }
 
-function buildLineString(tpl, { pts, level, id, red }) {
+export function buildLineString(tpl, { pts, level, id, red }) {
   const len = 116 + 16 * pts.length;
   const out = new Uint8Array(len);
   out.set(tpl.subarray(0, 116));
@@ -656,11 +671,7 @@ export async function exportDgnWithBoundaries(orig, changes, opts = {}) {
   const raw = orig instanceof Uint8Array ? orig : new Uint8Array(orig);
   const tol = (opts.uorPerMaster || 1000) * 0.05; // 5 cm
   const cfb = readCfb(raw);
-  const pages = cfb.tree
-    .filter((n) => /^Root Entry\/Dgn-Md\/[^/]+\/Dgn\^G\/\$\d+$/.test(n.fullPath) && n.objType === 2)
-    .sort((a, b) => Number(a.name.slice(1)) - Number(b.name.slice(1)));
-  if (new Set(pages.map((n) => n.fullPath.split("/")[2])).size !== 1) throw new Error("File có nhiều model: chưa hỗ trợ.");
-  const count = (n) => new DataView(n.data.buffer, n.data.byteOffset).getUint32(0, true);
+  const pages = graphicPages(cfb);
   const bodies = new Map();
   let items = [];
   for (const n of pages) {
@@ -669,7 +680,7 @@ export async function exportDgnWithBoundaries(orig, changes, opts = {}) {
     bodies.set(n, d);
     items.push(...readBoundaries(d, n));
   }
-  const last = [...bodies.keys()].filter((n) => count(n) > 0).pop();
+  const last = [...bodies.keys()].filter((n) => pageCount(n) > 0).pop();
   const template = items.find((e) => e.type === 4 && !e.grouped && e.level === 10) || items.find((e) => e.type === 4 && !e.grouped);
   if (!last || !template) throw new Error("File không có linestring ranh nào để làm mẫu.");
 
@@ -721,11 +732,7 @@ export async function exportDgnWithBoundaries(orig, changes, opts = {}) {
   let head = null;
   const added = new Map(); // trang -> số phần tử thêm
   if (fresh.length) {
-    const hPath = "Root Entry/Dgn~H";
-    const hNode = cfb.byPath.get(hPath);
-    if (!hNode?.data || hNode.data[20] !== 0x78) throw new Error("Không đọc được Dgn~H (ID lớn nhất của file).");
-    const { data: gh, tail } = await inflateTail(hNode.data.subarray(20));
-    const ghv = new DataView(gh.buffer, gh.byteOffset, gh.byteLength);
+    const header = await openHeader(cfb), ghv = header.view;
     const maxId = Number(ghv.getBigUint64(GH_MAXID, true));
     if (maxId < (await scanPages(pages)).maxId) throw new Error("ID lớn nhất trong Dgn~H không khớp: file này chưa được hỗ trợ.");
     const parts = fresh.map((e, i) => buildLineString(e.head, { pts: e.pts, level: e.level, id: maxId + 1 + i, red: e.red }));
@@ -738,22 +745,12 @@ export async function exportDgnWithBoundaries(orig, changes, opts = {}) {
     changed.add(last);
     added.set(last, parts.length);
     ghv.setBigUint64(GH_MAXID, BigInt(maxId + parts.length), true);
-    const hz = await deflate(gh);
-    const bytes = new Uint8Array(20 + hz.length + tail.length);
-    bytes.set(hNode.data.subarray(0, 20));
-    bytes.set(hz, 20);
-    bytes.set(tail, 20 + hz.length);
-    head = { path: hPath, bytes };
+    head = { path: header.path, bytes: await packHeader(header) };
   }
 
   let out = raw;
   for (const n of changed) {
-    const z = await deflate(bodies.get(n));
-    const page = new Uint8Array(16 + z.length);
-    page.set(n.data.subarray(0, 16));
-    new DataView(page.buffer).setUint32(0, count(n) + (added.get(n) || 0), true);
-    page.set(z, 16);
-    out = replaceStream(out, n.fullPath, page);
+    out = replaceStream(out, n.fullPath, packPage(n, await deflate(bodies.get(n)), added.get(n) || 0));
   }
   if (head) out = replaceSmallStream(out, head.path, head.bytes);
   return { bytes: out, added: fresh.length, removed: dead.length, warnings };

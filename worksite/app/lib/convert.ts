@@ -85,10 +85,16 @@ export function toKml(features: Feature[], meridian: number, name: string): stri
 // ---------- Excel (.xlsx là file zip chứa XML) ----------
 
 const CRC = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
-function crc32(data: Uint8Array): number {
+export function crc32(data: Uint8Array): number {
   let c = 0xffffffff;
   for (const b of data) c = CRC[(c ^ b) & 255] ^ (c >>> 8);
   return (c ^ 0xffffffff) >>> 0;
+}
+
+export function record(size: number, fields: [number, number, 2 | 4][]): Uint8Array<ArrayBuffer> {
+  const bytes = new Uint8Array(size), view = new DataView(bytes.buffer);
+  for (const [at, value, width] of fields) if (width === 2) view.setUint16(at, value, true); else view.setUint32(at, value, true);
+  return bytes;
 }
 
 function join(parts: Uint8Array[]): Uint8Array<ArrayBuffer> {
@@ -104,11 +110,6 @@ const encode = (s: string) => new TextEncoder().encode(s);
 function zipStore(files: [string, string][]): Uint8Array<ArrayBuffer> {
   const local: Uint8Array[] = [], central: Uint8Array[] = [];
   let offset = 0;
-  const record = (size: number, fields: [number, number, 2 | 4][]) => {
-    const bytes = new Uint8Array(size), view = new DataView(bytes.buffer);
-    for (const [at, value, width] of fields) if (width === 2) view.setUint16(at, value, true); else view.setUint32(at, value, true);
-    return bytes;
-  };
   for (const [name, text] of files) {
     const data = encode(text), path = encode(name), crc = crc32(data);
     const head = record(30, [[0, 0x04034b50, 4], [4, 20, 2], [6, 0x800, 2], [12, 0x21, 2], [14, crc, 4], [18, data.length, 4], [22, data.length, 4], [26, path.length, 2]]);
@@ -136,6 +137,55 @@ export function toXlsx(rows: (string | number)[][], sheetName: string): Uint8Arr
     ["xl/workbook.xml", `${head}<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${office}"><sheets><sheet name="${xml(sheetName.replace(/[\\/?*[\]:]/g, " ").slice(0, 31))}" sheetId="1" r:id="rId1"/></sheets></workbook>`],
     ["xl/_rels/workbook.xml.rels", `${head}<Relationships xmlns="${pack}/relationships"><Relationship Id="rId1" Type="${office}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`],
     ["xl/worksheets/sheet1.xml", `${head}<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><cols>${widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join("")}</cols><sheetData>${rows.map((r) => `<row>${r.map(cell).join("")}</row>`).join("")}</sheetData></worksheet>`],
+  ]);
+}
+
+export type BookCell = string | number | { time: number }; // time: mốc thời gian (ms), ghi thành ngày giờ thật của Excel
+export type Book = { name: string; lines: string[]; columns: { label: string; width: number }[]; rows: BookCell[][] }[];
+
+const columnName = (i: number): string => (i < 26 ? "" : columnName(Math.floor(i / 26) - 1)) + String.fromCharCode(65 + (i % 26));
+
+// Nhiều trang, dạng báo cáo: vài dòng đầu trang (dòng một là tên báo cáo), hàng tiêu đề cột tô xanh, kẻ ô, có lọc, in ngang vừa khổ giấy.
+export function toWorkbook(book: Book): Uint8Array<ArrayBuffer> {
+  const head = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+  const main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+  const office = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+  const pack = "http://schemas.openxmlformats.org/package/2006";
+  const type = "application/vnd.openxmlformats-officedocument.spreadsheetml";
+  // Kiểu ô: 0 thường, 1 tên báo cáo, 2 tiêu đề cột, 3 chữ có kẻ ô, 4 số có kẻ ô, 5 ngày giờ có kẻ ô.
+  const side = (s: string) => `<${s} style="thin"><color rgb="FFB8C4D2"/></${s}>`;
+  const wrap = '<alignment vertical="top" wrapText="1"/>';
+  const styles = `${head}<styleSheet xmlns="${main}"><numFmts count="1"><numFmt numFmtId="164" formatCode="dd/mm/yyyy\\ hh:mm"/></numFmts>` +
+    '<fonts count="3"><font><sz val="11"/><name val="Arial"/></font><font><b/><sz val="15"/><color rgb="FF0F2A47"/><name val="Arial"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Arial"/></font></fonts>' +
+    '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF1668B3"/><bgColor indexed="64"/></patternFill></fill></fills>' +
+    `<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border>${["left", "right", "top", "bottom"].map(side).join("")}<diagonal/></border></borders>` +
+    '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="6"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>' +
+    '<xf numFmtId="0" fontId="2" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>' +
+    `<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1">${wrap}</xf><xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="top"/></xf><xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1">${wrap}</xf></cellXfs></styleSheet>`;
+
+  const text = (v: string, style: number) => `<c s="${style}" t="inlineStr"><is><t xml:space="preserve">${xml(v)}</t></is></c>`;
+  // Excel đếm ngày từ 30/12/1899 theo giờ địa phương.
+  const day = (ms: number) => (ms - new Date(ms).getTimezoneOffset() * 60000) / 86400000 + 25569;
+  const cell = (v: BookCell) => (typeof v === "string" ? text(v, 3) : typeof v === "number" ? `<c s="4"><v>${v}</v></c>` : `<c s="5"><v>${day(v.time)}</v></c>`);
+  const names = book.map((p) => p.name.replace(/[\\/?*[\]:']/g, " ").slice(0, 31));
+  const pages = book.map((p, i) => {
+    const top = p.lines.length + 2, last = columnName(p.columns.length - 1); // top: dòng tiêu đề cột, cách phần đầu một dòng trống
+    return `${head}<worksheet xmlns="${main}"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>` +
+      `<sheetViews><sheetView showGridLines="0"${i ? "" : ' tabSelected="1"'} workbookViewId="0"><pane ySplit="${top}" topLeftCell="A${top + 1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>` +
+      `<cols>${p.columns.map((c, n) => `<col min="${n + 1}" max="${n + 1}" width="${c.width}" customWidth="1"/>`).join("")}</cols><sheetData>` +
+      p.lines.map((line, n) => `<row r="${n + 1}">${text(line, n ? 0 : 1)}</row>`).join("") +
+      `<row r="${top}" ht="32" customHeight="1">${p.columns.map((c) => text(c.label, 2)).join("")}</row>` +
+      p.rows.map((r, n) => `<row r="${top + 1 + n}">${r.map(cell).join("")}</row>`).join("") +
+      `</sheetData><autoFilter ref="A${top}:${last}${top + p.rows.length}"/><pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>`;
+  });
+  return zipStore([
+    ["[Content_Types].xml", `${head}<Types xmlns="${pack}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${type}.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="${type}.styles+xml"/>${pages.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="${type}.worksheet+xml"/>`).join("")}</Types>`],
+    ["_rels/.rels", `${head}<Relationships xmlns="${pack}/relationships"><Relationship Id="rId1" Type="${office}/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+    ["xl/workbook.xml", `${head}<workbook xmlns="${main}" xmlns:r="${office}"><sheets>${names.map((n, i) => `<sheet name="${xml(n)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets>` +
+      `<definedNames>${book.map((p, i) => `<definedName name="_xlnm.Print_Titles" localSheetId="${i}">'${xml(names[i])}'!$${p.lines.length + 2}:$${p.lines.length + 2}</definedName>`).join("")}</definedNames></workbook>`],
+    ["xl/_rels/workbook.xml.rels", `${head}<Relationships xmlns="${pack}/relationships">${pages.map((_, i) => `<Relationship Id="rId${i + 1}" Type="${office}/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join("")}<Relationship Id="rId${pages.length + 1}" Type="${office}/styles" Target="styles.xml"/></Relationships>`],
+    ["xl/styles.xml", styles],
+    ...pages.map((p, i): [string, string] => [`xl/worksheets/sheet${i + 1}.xml`, p]),
   ]);
 }
 

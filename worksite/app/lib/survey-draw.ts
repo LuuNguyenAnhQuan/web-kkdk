@@ -1,28 +1,11 @@
-// Vẽ điểm mia và nét đã lưu lên một lớp canvas riêng, nằm trên bản đồ.
+// Vẽ nét đã lưu lên một lớp canvas riêng, nằm trên bản đồ. Điểm đo vẽ như phần tử DGN, xem survey-dgn.ts.
 import type { Point } from "../data/sample";
 import type { Drawing } from "./drawing";
 import { interiorPoint } from "./kkdk/nhan.js";
 
-export type Mark = { pt: Point; name: string; label: string }; // pt: toạ độ UOR
+export type Mark = { pt: Point; name: string }; // điểm đo đang hiện, để bắt điểm và nối. pt: toạ độ UOR
 
 type Screen = (p: Point) => Point;
-
-// Tên chồng lên tên đã vẽ thì bỏ, phóng to sẽ hiện. Chấm điểm luôn vẽ đủ.
-export function drawMarks(ctx: CanvasRenderingContext2D, marks: Mark[], width: number, height: number, screen: Screen) {
-  const shown = marks.map((m) => ({ label: m.label, at: screen(m.pt) })).filter(({ at: [x, y] }) => x > -150 && y > -10 && x < width + 10 && y < height + 10);
-  ctx.lineWidth = 1; ctx.strokeStyle = "#000"; ctx.fillStyle = "#ffea00";
-  for (const { at: [x, y] } of shown) { ctx.beginPath(); ctx.arc(x, y, 3, 0, 7); ctx.fill(); ctx.stroke(); }
-
-  ctx.font = "bold 11px Arial"; ctx.textAlign = "left"; ctx.textBaseline = "middle"; ctx.lineJoin = "round"; ctx.lineWidth = 3;
-  const taken = new Set<string>(); // ô 8x7 px đã có chữ
-  for (const { label, at: [x, y] } of shown) {
-    const top = Math.floor((y - 6) / 7), last = Math.floor((x + 6 + ctx.measureText(label).width) / 8), cells: string[] = [];
-    for (let c = Math.floor((x + 6) / 8); c <= last; c++) for (let r = top; r <= top + 1; r++) cells.push(`${c},${r}`);
-    if (cells.some((c) => taken.has(c))) continue;
-    for (const c of cells) taken.add(c);
-    ctx.strokeText(label, x + 6, y); ctx.fillText(label, x + 6, y);
-  }
-}
 
 // Chờ duyệt vẽ nét đứt, đã duyệt nét liền, đang xem trong danh sách thì màu cam.
 export function drawDrawings(ctx: CanvasRenderingContext2D, drawings: Drawing[], viewed: number | null, screen: Screen) {

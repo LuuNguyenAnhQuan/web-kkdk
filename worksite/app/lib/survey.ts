@@ -15,7 +15,9 @@ export function pointsFromRows(rows: string[][]): { points: SurveyPoint[]; skipp
     const cells = raw.map((c) => (c ?? "").trim()), n = cells.map(num);
     const at = n.findIndex((v, i) => (isNorth(v) && isEast(n[i + 1])) || (isEast(v) && isNorth(n[i + 1])));
     if (at < 0) {
-      if (n.filter((v) => !Number.isNaN(v)).length >= 3) skipped++; // dòng số nhưng toạ độ hỏng, ví dụ 0,0,0
+      // Toạ độ hỏng: dòng số như 0,0,0, hoặc dòng đủ cột nằm sau điểm đầu tiên (trước đó là tiêu đề).
+      const numbers = n.filter((v) => !Number.isNaN(v)).length, filled = cells.filter(Boolean).length;
+      if (numbers >= 3 || (points.length && filled >= 3)) skipped++;
       continue;
     }
     const [north, east] = isNorth(n[at]) ? [n[at], n[at + 1]] : [n[at + 1], n[at]];
@@ -29,6 +31,50 @@ export function pointsFromRows(rows: string[][]): { points: SurveyPoint[]; skipp
     });
   }
   return { points, skipped };
+}
+
+// Đọc nhiều file một lần. File hỏng thì ghi lý do, file khác vẫn đọc.
+export async function readSurveys(list: File[]) {
+  const files: SurveyFile[] = [], failed: string[] = [];
+  for (const file of list) {
+    try { files.push(await readSurvey(file.name, new Uint8Array(await file.arrayBuffer()))); }
+    catch (e) { failed.push(`${file.name}: ${e instanceof Error ? e.message : String(e)}`); }
+  }
+  return { files, failed };
+}
+
+// ---- Nhóm điểm để lọc: theo phần chữ của số hiệu (nha13 thuộc nhóm nha) và theo mã ----
+export type SurveyGroup = { key: string; label: string; count: number };
+const nameKey = (p: SurveyPoint) => `ten:${p.name.replace(/[^\p{L}]/gu, "").toLowerCase()}`;
+const codeKey = (p: SurveyPoint) => `ma:${p.code.toLowerCase()}`;
+
+export function surveyGroups(points: SurveyPoint[]): SurveyGroup[] {
+  const list = (key: (p: SurveyPoint) => string, title: string, empty: string) => {
+    const count = new Map<string, number>();
+    for (const p of points) count.set(key(p), (count.get(key(p)) ?? 0) + 1);
+    if (count.size < 2) return []; // cả file cùng một nhóm thì không có gì để lọc
+    return [...count].sort((a, b) => b[1] - a[1]).map(([k, n]) => { const value = k.slice(k.indexOf(":") + 1); return { key: k, label: value ? `${title} ${value}` : empty, count: n }; });
+  };
+  return [...list(nameKey, "Tên", "Tên chỉ có số"), ...list(codeKey, "Mã", "Không ghi mã")];
+}
+export const inGroups = (p: SurveyPoint, off: Set<string>) => !off.has(nameKey(p)) && !off.has(codeKey(p));
+
+// Điểm cần xem lại sau khi nạp: trùng số hiệu, độ cao bằng 0, nằm cách xa cả khu.
+export function surveyIssues(points: SurveyPoint[]): string[] {
+  const few = (names: string[]) => names.slice(0, 8).join(", ") + (names.length > 8 ? "..." : "");
+  const count = new Map<string, number>();
+  for (const p of points) count.set(p.name, (count.get(p.name) ?? 0) + 1);
+  const twice = [...count].filter(([, n]) => n > 1).map(([name]) => name);
+  const flat = points.filter((p) => p.height === 0).map((p) => p.name);
+  const middle = (v: number[]) => v.sort((a, b) => a - b)[v.length >> 1];
+  const north = middle(points.map((p) => p.north)), east = middle(points.map((p) => p.east));
+  const away = (p: SurveyPoint) => Math.hypot(p.north - north, p.east - east), usual = middle(points.map(away));
+  const far = points.filter((p) => away(p) > Math.max(1000, usual * 10)).map((p) => p.name);
+  return [
+    twice.length ? `${twice.length} số hiệu bị trùng: ${few(twice)}.` : "",
+    flat.length ? `${flat.length} điểm có độ cao bằng 0: ${few(flat)}.` : "",
+    far.length ? `${far.length} điểm nằm xa khu đo: ${few(far)}.` : "",
+  ].filter(Boolean);
 }
 
 export function rowsFromText(text: string): string[][] {

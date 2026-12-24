@@ -40,7 +40,6 @@ export default function LoginPage() {
         <Brand />
         <div className="login-title">
           <h1>Kê khai đăng ký đất đai</h1>
-          <p className="muted">Hệ thống nội bộ cho nhân viên, đội trưởng và admin.</p>
         </div>
         <form onSubmit={submit}>
           <label>
@@ -68,7 +67,6 @@ export default function LoginPage() {
           </button>
         </form>
         {error && <p className="login-error" role="alert">{error}</p>}
-        <p className="muted small">Tài khoản do quản trị cấp. Nhập sai 5 lần sẽ bị khoá 15 phút.</p>
       </section>
     </main>
   );

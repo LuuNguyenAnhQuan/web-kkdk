@@ -1,13 +1,42 @@
 export const BY_LEVEL = 0x7fffffff;
+export const BY_CELL = 0x7ffffffe; // thành phần của cell lấy theo lần đặt cell
 
 export function readSymbology(dv, off, length) {
   if (length < 56) return { style: 0, weight: 0, color: 0 };
-  const color = dv.getUint32(off + 52, true);
+  // Kiểu nét ghi ByLevel, ByCell là 0x7FFFFFFF, 0x7FFFFFFE; màu và lực nét ghi -1, -2.
+  const special = (value) => (value >= 0xfffffffe ? value - 0x80000000 : value);
+  const color = special(dv.getUint32(off + 52, true));
   return {
     style: dv.getInt32(off + 44, true),
-    weight: dv.getUint32(off + 48, true),
-    color: color === BY_LEVEL ? BY_LEVEL : color & 255,
+    weight: special(dv.getUint32(off + 48, true)),
+    color: color >= BY_CELL ? color : color & 255,
   };
+}
+
+// Thông tin vẽ nằm trong phần đính kèm (linkage) của đối tượng:
+// 0x79F9 thông số kiểu nét: cờ @4 (1 = có tỷ lệ, 0x20 = có khoảng dời, bit cao nhất = nét chạy liền qua góc), rồi lần lượt các số f64.
+// 0x41 tô đặc: mã màu @8.
+export function readDrawLinks(dv, off, length) {
+  const out = {};
+  for (let p = dv.getUint32(off + 8, true) * 2; p >= 56 && p + 8 <= length;) {
+    const size = (dv.getUint8(off + p) + 1) * 2, id = dv.getUint16(off + p + 2, true);
+    if (p + size > length) break;
+    if (id === 0x41 && size >= 12) out.fill = dv.getUint32(off + p + 8, true) & 255;
+    if (id === 0x79f9) {
+      const flags = dv.getUint32(off + p + 4, true);
+      if (flags & 0x80000000) out.styleThrough = true;
+      let at = p + 8;
+      for (const bit of [1, 2, 4, 8, 16, 32]) {
+        if (!(flags & bit) || at + 8 > p + size) continue;
+        const value = dv.getFloat64(off + at, true);
+        if (bit === 1 && value > 0 && value < 1e6) out.styleScale = value;
+        if (bit === 32 && Math.abs(value) < 1e6) out.styleShift = value;
+        at += 8;
+      }
+    }
+    p += size;
+  }
+  return out;
 }
 
 // Từng thuộc tính có thể dùng ByLevel độc lập. Không gán mặc định cho level chưa đọc được.
@@ -19,60 +48,23 @@ export function resolveSymbology(element, level) {
   return result;
 }
 
-// Kiểu nét chuẩn, đơn vị pixel trên màn hình.
-const DASHES = [[], [1, 3], [6, 3], [12, 3], [8, 3, 1, 3], [3, 3], [8, 3, 2, 3, 2, 3], [12, 3, 6, 3]];
-export function lineDash(style, pattern, pixelsPerMaster = 1) {
-  if (style >= 0 && style <= 7) return DASHES[style];
-  if (!pattern || pattern.kind !== "stroke" || !(pixelsPerMaster > 0)) return DASHES[0];
-  // Canvas nhận chuỗi pixel xen kẽ gạch/khoảng. Các chiều dài RSC thuộc đơn vị kiểu nét.
-  if (pattern.strokes.every(stroke => stroke.dash)) return DASHES[0];
-  const dash = [0];
-  let drawing = true;
-  for (const stroke of pattern.strokes) {
-    if (stroke.dash !== drawing) {
-      dash.push(0);
-      drawing = !drawing;
-    }
-    dash[dash.length - 1] = (dash[dash.length - 1] || 0) + stroke.length * pixelsPerMaster;
-  }
-  if (dash.length % 2) dash.push(0);
-  // Chu kỳ dưới 2 px thì vẽ liền: thu nhỏ quá không thấy gạch và canvas rất chậm.
-  return dash.every(Number.isFinite) && dash.reduce((a, b) => a + b, 0) >= 2 ? dash : DASHES[0];
-}
+// Kiểu nét chuẩn 0–7: gạch, khoảng xen kẽ theo pixel màn hình, đo trên MicroStation V8i.
+export const DASHES = [[], [1, 3], [5, 3], [11, 5], [7, 4, 1, 4], [3, 5], [5, 3, 1, 3, 1, 3], [8, 3, 2, 3]];
 
-// Chỉ tra tên do chính DGN cung cấp. Không suy kiểu từ trị tuyệt đối của mã âm.
+// Tra kiểu nét: bản định nghĩa ngay trong file DGN trước, rồi tới thư viện theo tên.
+// "DGN Style 1".."7" không có định nghĩa là kiểu chuẩn (code), "Continuous" là nét liền.
 export function lookupLineStyle(style, names, catalog) {
   const name = names.get(style);
   if (!name) return { name: null, pattern: null, reason: "missing-name" };
-  const matches = catalog?.styles?.[name.toLowerCase()];
-  if (!matches?.length) return { name, pattern: null, reason: "missing-resource" };
-  if (matches.length !== 1) return { name, pattern: null, reason: "conflicting-resource" };
-  const pattern = matches[0];
-  if (pattern.kind !== "stroke" && !pattern.parts?.length) return { name, pattern: null, reason: pattern.kind };
-  return { name, pattern, reason: null };
+  const own = names.own?.get(style);
+  if (own) return { name, pattern: { parts: [own], symbols: [] }, reason: null };
+  const standard = /^dgn style ([0-7])$/i.exec(name);
+  if (standard || /^continuous$/i.test(name)) return { name, pattern: null, code: standard ? Number(standard[1]) : 0, reason: null };
+  const parts = catalog?.styles?.[name.toLowerCase()];
+  if (!parts?.length) return { name, pattern: null, reason: "missing-resource" };
+  return { name, pattern: { parts, symbols: catalog.symbols }, reason: null };
 }
 
-// Nét chấm: gạch ngắn hơn bề rộng nét (vd {Qui hoach} 0,01 m). Đầu vuông thì gần như không thấy.
-export function isDotted(pattern) {
-  if (pattern?.kind !== "stroke") return false;
-  const drawn = pattern.strokes.filter((stroke) => stroke.dash);
-  return drawn.length > 0 && drawn.length < pattern.strokes.length &&
-    drawn.every((stroke) => stroke.length <= (stroke.startWidth || 0));
-}
-export const lineCap = (pattern) => (isDotted(pattern) ? "round" : "butt");
-
-export function lineWidth(weight, pattern, pixelsPerMaster = 1) {
-  let base = Number.isInteger(weight) && weight >= 0 && weight <= 31 ? weight + 1 : 1;
-  if (pattern?.kind !== "stroke") return base;
-  if (isDotted(pattern)) base = Math.max(base, 2); // chấm 1 px quá mờ
-  const drawn = pattern.strokes.filter(stroke => stroke.dash);
-  const width = drawn[0]?.startWidth;
-  if (!(width > 0) || !drawn.every(stroke => stroke.startWidth === width && stroke.endWidth === width)) return base;
-  const pixels = width * pixelsPerMaster;
-  return Number.isFinite(pixels) && pixels > 0 ? Math.max(base, pixels) : base;
-}
-
-// Màu gốc theo bảng màu trong DGN. Trên nền đen (như V8i) màu 0 là trắng; trên nền trắng đổi thành đen.
 // Đường song song cách pts một khoảng d (dương = bên trái hướng đi), dùng cho kiểu nét ghép.
 export function offsetPath(pts, d, closed = false) {
   if (!d || pts.length < 2) return pts;
@@ -92,6 +84,7 @@ export function offsetPath(pts, d, closed = false) {
   });
 }
 
+// Màu gốc theo bảng màu trong DGN. Trên nền đen (như V8i) màu 0 là trắng; trên nền trắng đổi thành đen.
 export function elementColor(palette, index, dark = false) {
   const ink = dark ? "#ffffff" : "#000000";
   const color = palette?.[index]?.toLowerCase();

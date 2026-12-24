@@ -5,14 +5,13 @@ import { type Account, type LogEntry, type SheetInfo } from "../data/sample";
 import { errorText } from "../lib/api";
 import { csvLine, downloadCsv } from "../lib/report";
 import { login } from "../lib/session";
-import type { UploadInput } from "../lib/work-data";
 import type { Level } from "./layers-panel";
 import { notify } from "./toast";
 
 // Hộp thoại dùng <dialog> của trình duyệt. Nội dung chỉ dựng khi mở nên mỗi lần mở là form mới.
-type ModalProps = { open: boolean; onClose: () => void; title: string; wide?: boolean; children: React.ReactNode };
+type ModalProps = { open: boolean; onClose: () => void; title: string; wide?: boolean; full?: boolean; children: React.ReactNode };
 
-export function Modal({ open, onClose, title, wide, children }: ModalProps) {
+export function Modal({ open, onClose, title, wide, full, children }: ModalProps) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const d = ref.current;
@@ -21,7 +20,7 @@ export function Modal({ open, onClose, title, wide, children }: ModalProps) {
     if (!open && d.open) d.close();
   }, [open]);
   return (
-    <dialog ref={ref} className={`dlg${wide ? " wide" : ""}`} onClose={onClose}>
+    <dialog ref={ref} className={`dlg${wide ? " wide" : ""}${full ? " full" : ""}`} onClose={onClose}>
       <button type="button" className="dlg-x" aria-label="Đóng" title="Đóng (Esc)" onClick={onClose}>×</button>
       <h2>{title}</h2>
       {open && children}
@@ -39,7 +38,7 @@ export function UnitDialog({ open, onClose, sheets: SHEETS, onOpenSheet }: { ope
   const [toPick, setTo] = useState("");
   const provinces = [...new Set(SHEETS.map((s) => s.tinh))];
   const tinh = provinces.includes(tinhPick) ? tinhPick : provinces[0] ?? "";
-  const communes = [...new Map(SHEETS.filter((s) => s.tinh === tinh).map((s) => [s.maXa, s.tenXa]))];
+  const communes = [...new Map(SHEETS.filter((s) => s.tinh === tinh).map((s) => [s.maXa, s.blank ? "Phun điểm nối vẽ" : s.tenXa]))];
   const maXa = communes.some(([ma]) => ma === maPick) ? maPick : communes[0]?.[0] ?? "";
   const sheets = SHEETS.filter((s) => s.tinh === tinh && s.maXa === maXa);
   const to = sheets.some((s) => s.to === toPick) ? toPick : sheets[0]?.to ?? "";
@@ -56,7 +55,7 @@ export function UnitDialog({ open, onClose, sheets: SHEETS, onOpenSheet }: { ope
         </label>
       </div>
       <label>Tờ bản đồ
-        <select value={to} onChange={(e) => setTo(e.target.value)}>{sheets.map((s) => <option key={s.to} value={s.to}>{`Tờ ${s.to} (${s.dgn})`}</option>)}</select>
+        <select value={to} onChange={(e) => setTo(e.target.value)}>{sheets.map((s) => <option key={s.to} value={s.to}>{s.blank ? `${s.to}. ${s.tenXa}` : `Tờ ${s.to} (${s.dgn})`}</option>)}</select>
       </label>
       <div className="row end">
         <button type="button" onClick={onClose}>Huỷ</button>
@@ -75,7 +74,7 @@ export function MapsDialog({ open, onClose, account, accounts, sheets, onOpenShe
         <tbody>
           {sheets.map((s) => (
             <tr key={`${s.maXa}-${s.to}`}>
-              <td>{s.tinh}</td><td>{`${s.tenXa} (${s.maXa})`}</td><td>{s.to}</td><td>{s.dgn}</td><td>{accounts.find((a) => a.username === s.uploadedBy)?.name ?? s.uploadedBy}</td><td>{formatTime(s.uploadedAt)}</td>
+              <td>{s.tinh}</td><td>{s.blank ? s.tenXa : `${s.tenXa} (${s.maXa})`}</td><td>{s.to}</td><td>{s.dgn}</td><td>{accounts.find((a) => a.username === s.uploadedBy)?.name ?? s.uploadedBy}</td><td>{formatTime(s.uploadedAt)}</td>
               <td>
                 <button type="button" onClick={() => { onOpenSheet(s); onClose(); }}>Mở</button>{" "}
                 {account.role === "admin" && <button type="button" onClick={() => onDelete(s)}>Xoá</button>}
@@ -85,45 +84,6 @@ export function MapsDialog({ open, onClose, account, accounts, sheets, onOpenShe
         </tbody>
       </table>
       <div className="row end"><button type="button" onClick={onClose}>Đóng</button></div>
-    </Modal>
-  );
-}
-
-// Nạp tờ BĐĐC: đọc DGN và GTP ngay trong trình duyệt, rồi lưu cả hai file và thuộc tính từ nhãn lên máy chủ.
-// Số tờ và level nhãn quy chủ tự nhận từ file. Mã xã, tên xã lấy từ GTP nếu có.
-export function UploadDialog({ open, onClose, onSubmit }: { open: boolean; onClose: () => void; onSubmit: (input: UploadInput) => Promise<void> }) {
-  const [dgn, setDgn] = useState<File | null>(null);
-  const [gtp, setGtp] = useState<File | null>(null);
-  const [error, showError] = useState("");
-  const setError = (text: string) => { showError(text); if (text) notify(text); };
-  const [busy, setBusy] = useState(false);
-  return (
-    <Modal open={open} onClose={onClose} title="Nạp tờ BĐĐC">
-      <form
-        onSubmit={async (e) => {
-          e.preventDefault();
-          const f = new FormData(e.currentTarget);
-          const field = (name: string) => String(f.get(name) ?? "").trim();
-          setError(""); setBusy(true);
-          try {
-            await onSubmit({ tinh: field("tinh"), maXa: field("maXa"), tenXa: field("tenXa"), dgn: dgn!, gtp });
-            onClose();
-          } catch (err) { setError(errorText(err)); }
-          finally { setBusy(false); }
-        }}
-      >
-        <label>File DGN (V8)<input type="file" accept=".dgn" required onChange={(e) => setDgn(e.target.files?.[0] ?? null)} /></label>
-        <label>File GTP (nếu có)<input type="file" accept=".gtp" onChange={(e) => setGtp(e.target.files?.[0] ?? null)} /></label>
-        <label>Mã xã<input name="maXa" pattern="[0-9A-Za-z]{1,20}" placeholder="Để trống nếu có GTP" /></label>
-        <label>Tên xã, phường<input name="tenXa" maxLength={100} placeholder="Để trống nếu có GTP" /></label>
-        <label>Tỉnh, thành phố<input name="tinh" maxLength={100} required /></label>
-        <p className="muted small">Số tờ và level nhãn quy chủ tự nhận từ file. Không có GTP thì diện tích lấy theo hình vẽ và phải nhập mã xã. Nhập sai mã xã sẽ lưu thành một tờ khác.</p>
-        <p className="err" role="alert">{error}</p>
-        <div className="row end">
-          <button type="button" onClick={onClose}>Huỷ</button>
-          <button type="submit" className="primary" disabled={busy}>{busy ? "Đang đọc và lưu..." : "Nạp"}</button>
-        </div>
-      </form>
     </Modal>
   );
 }

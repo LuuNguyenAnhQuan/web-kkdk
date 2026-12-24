@@ -13,6 +13,11 @@ test("CSV của máy đo", () => {
   assert.deepEqual([points[2].name, points[2].code], ["4", ""]);
 });
 
+test("dòng toạ độ ghi thành chữ thì đếm là hỏng, tiêu đề và dòng trống thì không", () => {
+  const { points, skipped } = read("Ten,X,Y,H,Ma\r\n1,1738471.584,552728.470,35.403,r\r\nhong,abc,xyz\r\n\r\n,,,,\r\n2,1738609.868,552382.247,37.875,r\r\n");
+  assert.deepEqual([points.length, skipped], [2, 1]);
+});
+
 test("TXT của gCadas cách nhau bằng khoảng trắng, và cột Y đứng trước X", () => {
   assert.deepEqual(read("A1 2427802.853 428615.872 76.986  DH").points[0], { name: "A1", code: "DH", north: 2427802.853, east: 428615.872, height: 76.986 });
   assert.deepEqual(read("5;428615,872;2427802,853;7,5;B").points[0], { name: "5", code: "B", north: 2427802.853, east: 428615.872, height: 7.5 });

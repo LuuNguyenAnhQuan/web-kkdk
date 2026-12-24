@@ -10,6 +10,11 @@ sealed partial class Api
     // ở old_value để lưu vết. Bản chụp chỉ nằm trong CSDL, không API lịch sử nào trả ra.
     const string HistoryOld = "CASE WHEN h.kind='bd' AND h.field='bd' THEN NULL ELSE h.old_value END AS old_value";
 
+    // Lý do trả lại chỉ người duyệt và người đã kê khai thửa đó đọc được, người khác chỉ thấy "tuchoi".
+    // Câu truy vấn đặt parcel_history là h, parcels là p, @p1 là 1 nếu người xem được duyệt, @p2 là mã người xem.
+    const string HistoryNew = @"CASE WHEN h.kind='duyet' AND h.new_value LIKE 'tuchoi:%' AND @p1=0 AND COALESCE(p.declared_by,0)<>@p2
+        AND NOT EXISTS(SELECT 1 FROM parcel_history m WHERE m.parcel_id=p.id AND m.user_id=@p2 AND m.kind='sua') THEN 'tuchoi' ELSE h.new_value END AS new_value";
+
     static bool IsReviewer(Dictionary<string, object?> u) => S(u, "role") is "admin" or "kiem";
 
     static bool SeesDraft(Db db, Dictionary<string, object?> parcel, Dictionary<string, object?> u)
@@ -58,7 +63,9 @@ sealed partial class Api
     static void Notify(Db db, Dictionary<string, object?> actor, Dictionary<string, object?> parcel, string what)
     {
         if (parcel["declared_by"] == null) return;
-        var previous = parcel["updated_by"] as int? ?? (int)parcel["declared_by"]!;
+        // Người kê khai gần nhất, không tính người chỉ xoá, khôi phục hoặc duyệt thửa.
+        var previous = db.Scalar("SELECT TOP(1) user_id FROM parcel_history WHERE parcel_id=@p0 AND kind='sua' AND field<>'removed' ORDER BY id DESC", Id(parcel)) as int?
+            ?? (int)parcel["declared_by"]!;
         if (previous == Id(actor)) return;
         var name = db.Scalar("SELECT display_name FROM users WHERE id=@p0", previous) as string ?? "người khác";
         var sheet = S(parcel, "sheet"); var no = S(parcel, "parcel_no");

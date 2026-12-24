@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Http;
@@ -10,6 +11,31 @@ sealed partial class Api
 
     static bool IsEast(double v) => v is > 200_000 and < 900_000;
     static bool IsNorth(double v) => v is > 900_000 and < 2_700_000;
+
+    // ---- Phun điểm nối vẽ ----
+
+    // Mỗi lần phun điểm tạo một bản sao của tờ trống mẫu (ban-do-trong.dgn trong thư mục dữ liệu). Khoá tờ là KD-1, KD-2...
+    // Chưa có tờ mẫu thì dgn_name rỗng và web dùng nền trống.
+    object NewArea(Db db, Dictionary<string, object?> u, JsonElement b)
+    {
+        var name = Text(Get(b, "name"), "Tên file điểm", 100);
+        var blank = Path.Combine(mapDir, "..", "ban-do-trong.dgn");
+        string dgnName = "", dgnFile = "", sha = "";
+        if (File.Exists(blank))
+        {
+            dgnName = name + ".dgn"; dgnFile = Guid.NewGuid().ToString("N") + ".dgn";
+            File.Copy(blank, Path.Combine(mapDir, dgnFile));
+            using var s = File.OpenRead(blank);
+            sha = Convert.ToHexStringLower(SHA256.HashData(s));
+        }
+        db.Begin();
+        int no = 1 + Convert.ToInt32(db.Scalar("SELECT COALESCE(MAX(TRY_CAST(SUBSTRING(sheet,4,40) AS int)),0) FROM map_files WITH(UPDLOCK,HOLDLOCK) WHERE sheet LIKE 'KD-%'"));
+        var sheet = $"KD-{no}";
+        db.Exec("INSERT INTO map_files(sheet,ma_xa,label_level,dgn_name,gtp_name,dgn_file,gtp_file,sha256,uploaded_by,uploaded_at,ten_xa,tinh) VALUES(@p0,'KD',0,@p4,'',@p5,'',@p6,@p1,@p2,@p3,N'Phun điểm nối vẽ')", sheet, Id(u), Now(), name, dgnName, dgnFile, sha);
+        Audit(db, Id(u), "area_add", $"{sheet}: {name}");
+        db.Commit();
+        return new { sheet };
+    }
 
     // ---- Điểm mia ----
 
@@ -228,6 +254,7 @@ sealed partial class Api
     async Task<(bool, object?)> DrawingApi(Db db, HttpContext c, string p)
     {
         var m = c.Request.Method;
+        if (m == "POST" && p == "/api/areas") return (true, NewArea(db, User(db, c), await Body(c)));
         if (m == "GET" && p is "/api/surveys" or "/api/drawings")
         {
             var u = User(db, c); var sheet = Sheet(c.Request.Query["sheet"].FirstOrDefault());

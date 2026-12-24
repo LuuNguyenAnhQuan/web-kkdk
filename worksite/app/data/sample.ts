@@ -53,7 +53,8 @@ export type Parcel = {
   regType: RegType;
   area: number;
   status: Status;
-  declaredBy: string;
+  declaredBy: string; // tên đăng nhập, để so với người đang dùng
+  declaredName: string; // họ tên, để hiện lên màn hình và file xuất
   source: "nhan" | "sua"; // nhan: lấy từ nhãn bản đồ. sua: người nhập đã sửa
   note: string; // lý do trả lại
   removed: boolean; // không còn trên bản đồ (gộp mất hoặc đã xoá)
@@ -67,6 +68,7 @@ export type LogEntry = {
   no: number;
   action: "khai" | "duyet" | "tuchoi";
   note?: string;
+  fields?: string[]; // các mục đã sửa trong lần kê khai này
 };
 
 // Biến động tách, gộp thửa.
@@ -88,4 +90,4 @@ export type Change = {
 };
 
 // Đơn vị hành chính và tờ bản đồ để chọn.
-export type SheetInfo = { tinh: string; maXa: string; tenXa: string; to: string; dgn: string; gtp?: string; uploadedBy: string; uploadedAt: string };
+export type SheetInfo = { tinh: string; maXa: string; tenXa: string; to: string; dgn: string; blank: boolean; gtp?: string; uploadedBy: string; uploadedAt: string };

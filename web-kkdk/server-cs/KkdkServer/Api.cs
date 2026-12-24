@@ -1,4 +1,4 @@
-﻿using System.Text;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Security.Cryptography;
@@ -186,7 +186,7 @@ sealed partial class Api(string connection, string publicDir, string mapDir)
         if(m=="GET"&&p=="/api/users") return new { users=db.Rows("SELECT id,username,display_name,role,active,last_login FROM users ORDER BY id") };
         if(m=="POST"&&p=="/api/users")
         {
-            var username=Text(Get(body,"username"),"Tên đăng nhập",64);
+            var username=Text(Get(body,"username"),"Tên đăng nhập",64).ToLowerInvariant(); // trang đăng nhập luôn đổi về chữ thường
             if(!Regex.IsMatch(username,@"\A[A-Za-z0-9_.]{3,64}\z")) throw Bad("Tên đăng nhập chỉ gồm chữ, số, dấu chấm, gạch dưới.");
             var display=Text(Get(body,"display_name"),"Họ tên",100);
             var role=Text(Get(body,"role"),"Vai trò",10);
@@ -208,7 +208,8 @@ sealed partial class Api(string connection, string publicDir, string mapDir)
             var role=Get(body,"role"); var active=Get(body,"active"); var pw=Get(body,"password");
             if(role.ValueKind!=JsonValueKind.Undefined&&!roles.ContainsKey(Str(role))) throw Bad("Vai trò không hợp lệ.");
             db.Begin();
-            if(pw.ValueKind!=JsonValueKind.Undefined&&(pw.ValueKind!=JsonValueKind.String||!PasswordRule.Ok(pw.GetString()!,db.Scalar("SELECT username FROM users WHERE id=@p0",id) as string??""))) throw Bad(PasswordRule.Text);
+            var target=db.Scalar("SELECT username FROM users WITH(UPDLOCK) WHERE id=@p0",id) as string??throw new ApiError(404,"Không có tài khoản này.");
+            if(pw.ValueKind!=JsonValueKind.Undefined&&(pw.ValueKind!=JsonValueKind.String||!PasswordRule.Ok(pw.GetString()!,target))) throw Bad(PasswordRule.Text);
             if(role.ValueKind!=JsonValueKind.Undefined) db.Exec("UPDATE users SET role=@p0 WHERE id=@p1",Str(role),id);
             if(active.ValueKind!=JsonValueKind.Undefined) db.Exec("UPDATE users SET active=@p0 WHERE id=@p1",Truth(active)?1:0,id);
             if(active.ValueKind!=JsonValueKind.Undefined&&!Truth(active)) db.Exec("DELETE FROM sessions WHERE user_id=@p0",id); // mở khoá lại không làm sống phiên cũ
@@ -296,7 +297,7 @@ sealed partial class Api(string connection, string publicDir, string mapDir)
         {
             var viewer=User(db,c); var sheet=Sheet(Uri.UnescapeDataString(hm.Groups[1].Value));
             // Người nhập không xem được giá trị kê khai chưa duyệt của người khác.
-            return new {sheet,history=db.Rows("SELECT p.parcel_no,h.field,"+HistoryOld+",h.new_value,h.at,h.kind,u.username,u.display_name AS by_name FROM parcel_history h JOIN parcels p ON p.id=h.parcel_id JOIN users u ON u.id=h.user_id WHERE p.sheet=@p0 AND (@p1=1 OR h.kind<>'sua' OR p.status='duyet' OR p.declared_by=@p2 OR EXISTS(SELECT 1 FROM parcel_history m WHERE m.parcel_id=p.id AND m.user_id=@p2 AND m.kind='sua')) ORDER BY h.id",sheet,IsReviewer(viewer)?1:0,Id(viewer))};
+            return new {sheet,history=db.Rows("SELECT p.parcel_no,h.field,"+HistoryOld+","+HistoryNew+",h.at,h.kind,u.username,u.display_name AS by_name FROM parcel_history h JOIN parcels p ON p.id=h.parcel_id JOIN users u ON u.id=h.user_id WHERE p.sheet=@p0 AND (@p1=1 OR h.kind<>'sua' OR p.status='duyet' OR p.declared_by=@p2 OR EXISTS(SELECT 1 FROM parcel_history m WHERE m.parcel_id=p.id AND m.user_id=@p2 AND m.kind='sua')) ORDER BY h.id",sheet,IsReviewer(viewer)?1:0,Id(viewer))};
         }
         var im=Regex.Match(p,@"\A/api/sheets/([^/]+)/import\z");
         if(m=="PUT"&&im.Success)
@@ -314,7 +315,7 @@ sealed partial class Api(string connection, string publicDir, string mapDir)
                 var row=Parcel(db,sheet,no);
                 if(pm.Groups[3].Success)
                 {
-                    var history=row==null?[]:db.Rows("SELECT TOP(200) h.field,"+HistoryOld+",h.new_value,h.at,h.kind,u.display_name AS by_name FROM parcel_history h JOIN users u ON u.id=h.user_id WHERE h.parcel_id=@p0 ORDER BY h.id DESC",Id(row));
+                    var history=row==null?[]:db.Rows("SELECT TOP(200) h.field,"+HistoryOld+","+HistoryNew+",h.at,h.kind,u.display_name AS by_name FROM parcel_history h JOIN parcels p ON p.id=h.parcel_id JOIN users u ON u.id=h.user_id WHERE h.parcel_id=@p0 ORDER BY h.id DESC",Id(row),IsReviewer(viewer)?1:0,Id(viewer));
                     if(row!=null&&S(row,"status")!="duyet"&&!SeesDraft(db,row,viewer))
                     {
                         // Chỉ giữ phần đã công bố: bỏ các lần sửa sau lần duyệt gần nhất.
@@ -340,8 +341,12 @@ sealed partial class Api(string connection, string publicDir, string mapDir)
         }
         var extra=await Extra(db,c,p);
         if(extra.Item1) return extra.Item2!;
+        var chat=await ChatApi(db,c,p);
+        if(chat.Item1) return chat.Item2!;
         var drawing=await DrawingApi(db,c,p);
         if(drawing.Item1) return drawing.Item2!;
+        var field=await FieldApi(db,c,p);
+        if(field.Item1) return field.Item2!;
         if(p=="/api/users"||p.StartsWith("/api/users/",StringComparison.Ordinal))
         {
             var u=User(db,c,"admin");

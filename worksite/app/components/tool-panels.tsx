@@ -107,7 +107,7 @@ export function ParcelTip({ sheet, parcel: p, at, account, editable, onSave, onD
       <Line label="Số định danh" value={p.ownerId} />
       <Line label="Số điện thoại" value={p.phone} />
       <Line label="Cấp giấy" value={REG_LABEL[p.regType]} />
-      <Line label="Người kê khai" value={p.declaredBy} />
+      <Line label="Người kê khai" value={p.declaredName} />
       <Line label="Địa chỉ" value={p.address} />
       <Line label="Loại đất" value={p.landUse} />
       <Line label="Diện tích" value={`${p.area.toFixed(1)} m²`} />
